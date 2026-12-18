@@ -46,7 +46,7 @@ def test_risk_confirmation_clicks_button_ignoring_emoji():
             "Войти с риском": [[Msg(s.STARTED), Msg(s.REPORT)]],
         })
     assert asyncio.run(run_cycle(chat)) is True
-    assert chat.clicked == ["Войти #1", "🗡 Войти 🔥 с 😈 риском"]
+    assert chat.clicked == ["Войти #1", "Войти с риском"]
 
 
 def test_button_matching_ignores_emoji_inside_words():
