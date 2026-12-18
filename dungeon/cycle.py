@@ -153,9 +153,11 @@ async def run_cycle(chat) -> bool:
             required_energy = gate["energy"]
             chat.log.info("врата #%s «%s» (DEF %s, вход %s EN), мощь %s",
                           gate["idx"], gate["name"], gate["def"], gate["energy"], power)
+            previous_text = msg.raw_text or ""
             if not await chat.click(msg, f"Войти #{gate['idx']}"):
                 return False
-            msg = await chat.wait(timeout=RESPONSE_TIMEOUT, after_id=msg.id)
+            msg = await chat.wait(timeout=RESPONSE_TIMEOUT, after_id=msg.id,
+                                  allow_edit_id=msg.id, previous_text=previous_text)
             continue
 
         if kind == "difficulty":

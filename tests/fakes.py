@@ -44,11 +44,18 @@ class FakeChat:
         if q:
             self.queue.extend(_as_list(q.popleft()))
 
-    async def wait(self, pred=None, timeout=0, after_id=None):
+    async def wait(self, pred=None, timeout=0, after_id=None,
+                   allow_edit_id=None, previous_text=None):
         while self.queue:
             msg = self.queue.popleft()
             if after_id is not None and msg.id <= after_id:
-                continue
+                is_expected_edit = (
+                    allow_edit_id is not None
+                    and msg.id == allow_edit_id
+                    and (msg.raw_text or "") != (previous_text or "")
+                )
+                if not is_expected_edit:
+                    continue
             if pred is None or pred(msg):
                 return msg
         return None

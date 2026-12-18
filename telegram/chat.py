@@ -48,10 +48,10 @@ class GameChat:
         if DAILY_NOTICE_MARKER in norm(event.raw_text):
             self.daily_requested.set()
         if classify(event.raw_text or "") == "report":
-            self.dungeon_until = 0.0     # пришёл отчёт — данж закончился
+            self.dungeon_until = 0.0
         msg = event.message
         try:
-            await msg.get_buttons()   # без этого msg.buttons у события часто пустой
+            await msg.get_buttons()   # без этого msg.buttons у события часто пустые
         except Exception:
             pass
         self.inbox.put_nowait(msg)
@@ -98,8 +98,9 @@ class GameChat:
         await self._throttle()
         await self._with_flood(lambda: self.client.send_message(self.bot, text))
 
-    async def wait(self, pred=None, timeout=RESPONSE_TIMEOUT, after_id=None):
-        """Ждёт подходящее сообщение; after_id отбрасывает правки/события старого сообщения."""
+    async def wait(self, pred=None, timeout=RESPONSE_TIMEOUT, after_id=None,
+                   allow_edit_id=None, previous_text=None):
+        """Ждёт новое сообщение; при allow_edit_id принимает изменение именно указанного сообщения."""
         loop = asyncio.get_running_loop()
         end = loop.time() + timeout
         while True:
@@ -110,10 +111,24 @@ class GameChat:
                 msg = await asyncio.wait_for(self.inbox.get(), left)
             except asyncio.TimeoutError:
                 return None
+
             if after_id is not None and msg.id <= after_id:
-                continue
+                is_expected_edit = (
+                    allow_edit_id is not None
+                    and msg.id == allow_edit_id
+                    and (msg.raw_text or "") != (previous_text or "")
+                )
+                if not is_expected_edit:
+                    self.log.debug("игнорирую старое сообщение #%s (ожидаю ID > %s)",
+                                   msg.id, after_id)
+                    continue
+                self.log.info("получено обновление прежнего сообщения #%s", msg.id)
+
             if pred is None or pred(msg):
                 return msg
+            self.log.debug("пропускаю сообщение #%s, тип=%s: %s",
+                           msg.id, classify(msg.raw_text or ""),
+                           (msg.raw_text or "").replace("\n", " ")[:180])
 
     async def click(self, msg, text: str) -> bool:
         btn = find_button(msg, text)
