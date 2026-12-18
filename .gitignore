@@ -27,3 +27,5 @@ Thumbs.db
 # Локальное состояние выполнения ежедневок (не коммитить)
 daily_state.json
 daily_state.json.tmp
+dungeon_data.json
+dungeon_data.json.*.tmp
