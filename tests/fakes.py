@@ -1,6 +1,7 @@
 """Фейковый чат для проверки логики без Telegram."""
 
 import logging
+from itertools import count
 from collections import deque
 
 from telegram.buttons import find_button
@@ -11,8 +12,12 @@ class Btn:
         self.text = text
 
 
+_message_ids = count(1)
+
+
 class Msg:
-    def __init__(self, text, buttons=()):
+    def __init__(self, text, buttons=(), message_id=None):
+        self.id = next(_message_ids) if message_id is None else message_id
         self.raw_text = text
         self.buttons = [[Btn(t)] for t in buttons] or None
 
@@ -39,9 +44,11 @@ class FakeChat:
         if q:
             self.queue.extend(_as_list(q.popleft()))
 
-    async def wait(self, pred=None, timeout=0):
+    async def wait(self, pred=None, timeout=0, after_id=None):
         while self.queue:
             msg = self.queue.popleft()
+            if after_id is not None and msg.id <= after_id:
+                continue
             if pred is None or pred(msg):
                 return msg
         return None

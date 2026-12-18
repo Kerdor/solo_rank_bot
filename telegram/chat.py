@@ -97,8 +97,8 @@ class GameChat:
         await self._throttle()
         await self._with_flood(lambda: self.client.send_message(self.bot, text))
 
-    async def wait(self, pred=None, timeout=RESPONSE_TIMEOUT):
-        """Следующее сообщение игры (новое или правка), подходящее под pred. None — таймаут."""
+    async def wait(self, pred=None, timeout=RESPONSE_TIMEOUT, after_id=None):
+        """Ждёт подходящее сообщение; after_id отбрасывает правки/события старого сообщения."""
         loop = asyncio.get_running_loop()
         end = loop.time() + timeout
         while True:
@@ -109,6 +109,8 @@ class GameChat:
                 msg = await asyncio.wait_for(self.inbox.get(), left)
             except asyncio.TimeoutError:
                 return None
+            if after_id is not None and msg.id <= after_id:
+                continue
             if pred is None or pred(msg):
                 return msg
 
