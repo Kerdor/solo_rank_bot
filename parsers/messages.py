@@ -9,6 +9,7 @@ HEAL_EMPTY_MARKER = "лечебный предмет не найден"
 TOO_MANY_COMMANDS_MARKER = "слишком много команд"
 
 EXHAUSTION_BUTTON = "Войти в истощении"
+RISK_ENTRY_BUTTON = "Войти с риском"
 
 
 def classify(text: str) -> str:
@@ -22,6 +23,11 @@ def classify(text: str) -> str:
         return "low_energy"
     if "радар врат активирован" in t:
         return "radar"
+    # Отдельное подтверждение входа в данж, если мощи недостаточно для безопасного прохода.
+    if "безопасная мощность" in t and "продолжить?" in t and (
+        "риск:" in t or "гарантии победы нет" in t
+    ):
+        return "risk_confirmation"
     if "выбери сложность" in t:
         return "difficulty"
     if "инстанс-данж запущен" in t:
