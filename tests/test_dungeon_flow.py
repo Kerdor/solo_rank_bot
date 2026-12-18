@@ -34,6 +34,21 @@ def test_normal_run():
     assert chat.sent == ["/dungeon"]
 
 
+
+def test_stale_radar_edit_is_ignored_after_gate_click():
+    initial_radar = radar()
+    chat = FakeChat(
+        on_send={"/dungeon": [initial_radar]},
+        on_click={"Войти #1": [
+            Msg(s.RADAR, s.RADAR_BUTTONS, message_id=initial_radar.id),
+            Msg(s.STARTED),
+            Msg(s.REPORT),
+        ]},
+    )
+    assert asyncio.run(run_cycle(chat)) is True
+    assert chat.clicked == ["Войти #1"]
+
+
 def test_risk_confirmation_is_recognized():
     assert classify(s.RISK_CONFIRMATION) == "risk_confirmation"
 
