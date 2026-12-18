@@ -10,7 +10,7 @@ from dungeon.recovery import read_profile, recover_hp, try_restore_energy, wait_
 from dungeon.selector import choose_difficulty, choose_dungeon, choose_weakest
 from parsers.dungeon import (parse_difficulties, parse_dungeons, parse_effective_power,
                              parse_eta_minutes)
-from parsers.messages import EXHAUSTION_BUTTON, classify
+from parsers.messages import EXHAUSTION_BUTTON, RISK_ENTRY_BUTTON, classify
 from parsers.profile import parse_power
 from parsers.report import parse_report
 
@@ -65,7 +65,7 @@ async def run_cycle(chat) -> bool:
     msg = await chat.wait(timeout=RESPONSE_TIMEOUT)
     power = None
     required_energy = None
-    entered = False          # вход в данж уже нажат — он мог начаться, даже если ответа нет
+    entered = False          # вход в данж уже подтверждён — он мог начаться, даже если ответа нет
 
     for _ in range(12):
         if msg is None:
@@ -155,6 +155,17 @@ async def run_cycle(chat) -> bool:
                 chat.log.warning("безопасной сложности нет — беру самую лёгкую: %s", name)
             chat.log.info("сложность: %s", name)
             if not await chat.click(msg, name):
+                return False
+            entered = True
+            msg = await chat.wait(timeout=RESPONSE_TIMEOUT)
+            continue
+
+        if kind == "risk_confirmation":
+            chat.log.warning("игра требует подтверждения опасного входа — нажимаю «%s»",
+                             RISK_ENTRY_BUTTON)
+            if not await chat.click(msg, RISK_ENTRY_BUTTON):
+                chat.log.warning("подтверждение риска найдено, но кнопка «%s» отсутствует",
+                                 RISK_ENTRY_BUTTON)
                 return False
             entered = True
             msg = await chat.wait(timeout=RESPONSE_TIMEOUT)

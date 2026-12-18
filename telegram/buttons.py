@@ -11,14 +11,21 @@ def button_texts(msg):
     return [b.text for b in _flat(msg)]
 
 
+def _button_key(text):
+    """Ключ кнопки без пробелов, пунктуации и эмодзи."""
+    return "".join(char for char in norm(text) if char.isalnum())
+
+
 def find_button(msg, text):
-    """Сначала точное совпадение текста, потом вхождение (эмодзи в кнопке не мешают)."""
-    target = " ".join(norm(text).split())
+    """Ищет кнопку по словам; эмодзи и прочие символы в её подписи игнорируются."""
+    target = _button_key(text)
+    if not target:
+        return None
     buttons = _flat(msg)
-    for b in buttons:
-        if " ".join(norm(b.text).split()) == target:
-            return b
-    for b in buttons:
-        if target in norm(b.text):
-            return b
+    for button in buttons:
+        if _button_key(button.text) == target:
+            return button
+    for button in buttons:
+        if target in _button_key(button.text):
+            return button
     return None
