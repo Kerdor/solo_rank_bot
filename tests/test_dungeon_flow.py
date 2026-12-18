@@ -35,7 +35,6 @@ def test_normal_run():
     assert chat.sent == ["/dungeon"]
 
 
-
 def test_stale_radar_edit_is_ignored_after_gate_click():
     initial_radar = radar()
     chat = FakeChat(
@@ -48,6 +47,20 @@ def test_stale_radar_edit_is_ignored_after_gate_click():
     )
     assert asyncio.run(run_cycle(chat)) is True
     assert chat.clicked == ["Войти #1"]
+
+
+def test_edited_message_can_become_risk_confirmation_after_gate_click():
+    initial_radar = radar()
+    chat = FakeChat(
+        on_send={"/dungeon": [initial_radar]},
+        on_click={
+            "Войти #1": [Msg(s.RISK_CONFIRMATION, s.RISK_CONFIRMATION_BUTTONS,
+                             message_id=initial_radar.id)],
+            "Войти с риском": [[Msg(s.STARTED), Msg(s.REPORT)]],
+        },
+    )
+    assert asyncio.run(run_cycle(chat)) is True
+    assert chat.clicked == ["Войти #1", "Войти с риском"]
 
 
 def test_risk_confirmation_is_recognized():
@@ -78,8 +91,8 @@ def test_low_hp_never_enters():
         "/heal": [Msg("Лечебный предмет не найден в инвентаре.")],
         "/profile": [Msg(s.profile(803, 2650, 100, 184)), Msg(s.profile(2650, 2650, 100, 184))]})
     assert asyncio.run(run_cycle(chat)) is True
-    assert chat.clicked == []                       # ни «Войти с риском», ни «Отмена»
-    assert chat.sent == ["/dungeon", "/heal", "/profile", "/profile"]   # /heal не повторяем без предмета
+    assert chat.clicked == []
+    assert chat.sent == ["/dungeon", "/heal", "/profile", "/profile"]
 
 
 def test_low_hp_and_energy_together_is_hp_first():
@@ -118,8 +131,8 @@ def test_low_energy_exhaustion_off_waits():
         on_click={"Войти #1": [difficulty()],
                   "Обычная": [Msg(s.LOW_ENERGY, s.LOW_ENERGY_BUTTONS)]})
     assert asyncio.run(run_cycle(chat)) is True
-    assert chat.clicked == ["Войти #1", "Обычная"]           # истощение не нажимали
-    assert chat.sent.count("/profile") == 2                  # ждали по профилю, пока энергия ≥ 38
+    assert chat.clicked == ["Войти #1", "Обычная"]
+    assert chat.sent.count("/profile") == 2
 
 
 def test_no_safe_gates():
@@ -127,7 +140,6 @@ def test_no_safe_gates():
     chat = FakeChat(on_send={"/dungeon": [Msg(weak, s.RADAR_BUTTONS)]})
     assert asyncio.run(run_cycle(chat)) is True
     assert chat.clicked == []
-
 
 
 def test_cycle_discovers_all_radar_gates_and_records_report(tmp_path):
