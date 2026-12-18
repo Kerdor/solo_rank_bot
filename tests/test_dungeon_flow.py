@@ -3,6 +3,7 @@ import asyncio
 import pytest
 
 from dungeon.cycle import run_cycle
+from dungeon.database import DungeonDatabase
 from parsers.messages import classify
 from telegram.buttons import find_button
 from tests import samples as s
@@ -126,3 +127,23 @@ def test_no_safe_gates():
     chat = FakeChat(on_send={"/dungeon": [Msg(weak, s.RADAR_BUTTONS)]})
     assert asyncio.run(run_cycle(chat)) is True
     assert chat.clicked == []
+
+
+
+def test_cycle_discovers_all_radar_gates_and_records_report(tmp_path):
+    database = DungeonDatabase(tmp_path / "dungeons.json")
+    chat = FakeChat(
+        on_send={"/dungeon": [radar()]},
+        on_click={"Войти #1": [difficulty()],
+                  "Обычная": [[Msg(s.STARTED), Msg(s.REPORT)]]},
+    )
+    chat.dungeon_db = database
+    chat.name = "account-1"
+
+    assert asyncio.run(run_cycle(chat)) is True
+
+    catalog = database.data["dungeons"]["A"]
+    assert "Обсерватория Чёрного Солнца" in catalog
+    assert "Загадочная библиотека" in catalog
+    assert database.data["dungeons"]["B"]["Багровая пустошь"]["runs"] == 0
+    assert catalog["Загадочная библиотека"]["runs"] == 1

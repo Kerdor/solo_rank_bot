@@ -15,15 +15,26 @@ from parsers.profile import parse_power
 from parsers.report import parse_report
 
 
+def _record_report(chat, msg):
+    """Разбирает и сохраняет отчёт, если он ещё не обрабатывался."""
+    info = parse_report(msg.raw_text)
+    database = getattr(chat, "dungeon_db", None)
+    if database is not None:
+        if database.record_report(info, chat.name, msg.id):
+            chat.log.info("добыча сохранена в общей базе: %s [%s]",
+                          info["dungeon_name"], info["rank"])
+    hp = f"{info['hp'][0]}/{info['hp'][1]}" if info["hp"] else "?"
+    chat.log.info("отчёт: %s, HP %s", info["result"], hp)
+    return info
+
+
 async def wait_report(chat, timeout: float) -> bool:
     msg = await chat.wait(lambda m: classify(m.raw_text or "") == "report", timeout)
     if msg is None:
         chat.log.warning("отчёт не пришёл за %s с", int(timeout))
         return False
     chat.dungeon_until = 0.0
-    info = parse_report(msg.raw_text)
-    hp = f"{info['hp'][0]}/{info['hp'][1]}" if info["hp"] else "?"
-    chat.log.info("отчёт: %s, HP %s", info["result"], hp)
+    _record_report(chat, msg)
     return True
 
 
@@ -120,6 +131,9 @@ async def run_cycle(chat) -> bool:
             except ValueError as e:
                 chat.log.error("%s", e)
                 return False
+            database = getattr(chat, "dungeon_db", None)
+            if database is not None:
+                database.discover(entries)
             power = parse_effective_power(text)
             if power is None:
                 profile = await read_profile(chat)
@@ -177,6 +191,7 @@ async def run_cycle(chat) -> bool:
 
         if kind == "report":
             chat.dungeon_until = 0.0
+            _record_report(chat, msg)
             return True
 
         if entered or _busy_left(chat) > 0:
