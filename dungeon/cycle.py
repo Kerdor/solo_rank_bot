@@ -22,6 +22,11 @@ async def wait_report(chat, timeout: float) -> bool:
         return False
     chat.dungeon_until = 0.0
     info = parse_report(msg.raw_text)
+    database = getattr(chat, "dungeon_db", None)
+    if database is not None:
+        if database.record_report(info, chat.name, msg.id):
+            chat.log.info("добыча сохранена в общую базу: %s [%s]",
+                          info["dungeon_name"], info["rank"])
     hp = f"{info['hp'][0]}/{info['hp'][1]}" if info["hp"] else "?"
     chat.log.info("отчёт: %s, HP %s", info["result"], hp)
     return True
@@ -120,6 +125,9 @@ async def run_cycle(chat) -> bool:
             except ValueError as e:
                 chat.log.error("%s", e)
                 return False
+            database = getattr(chat, "dungeon_db", None)
+            if database is not None:
+                database.discover(entries)
             power = parse_effective_power(text)
             if power is None:
                 profile = await read_profile(chat)
