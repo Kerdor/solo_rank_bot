@@ -90,7 +90,7 @@ async def run_cycle(chat) -> bool:
             if chat.allow_exhausted:
                 if await chat.click(msg, EXHAUSTION_BUTTON):
                     entered = True
-                    msg = await chat.wait(timeout=RESPONSE_TIMEOUT)
+                    msg = await chat.wait(timeout=RESPONSE_TIMEOUT, after_id=msg.id)
                     continue
                 chat.log.warning("истощение включено, но кнопки «%s» нет", EXHAUSTION_BUTTON)
                 await asyncio.sleep(ENERGY_CHECK_INTERVAL)
@@ -141,7 +141,7 @@ async def run_cycle(chat) -> bool:
                           gate["idx"], gate["name"], gate["def"], gate["energy"], power)
             if not await chat.click(msg, f"Войти #{gate['idx']}"):
                 return False
-            msg = await chat.wait(timeout=RESPONSE_TIMEOUT)
+            msg = await chat.wait(timeout=RESPONSE_TIMEOUT, after_id=msg.id)
             continue
 
         if kind == "difficulty":
@@ -157,7 +157,7 @@ async def run_cycle(chat) -> bool:
             if not await chat.click(msg, name):
                 return False
             entered = True
-            msg = await chat.wait(timeout=RESPONSE_TIMEOUT)
+            msg = await chat.wait(timeout=RESPONSE_TIMEOUT, after_id=msg.id)
             continue
 
         if kind == "risk_confirmation":
@@ -168,7 +168,7 @@ async def run_cycle(chat) -> bool:
                                  RISK_ENTRY_BUTTON)
                 return False
             entered = True
-            msg = await chat.wait(timeout=RESPONSE_TIMEOUT)
+            msg = await chat.wait(timeout=RESPONSE_TIMEOUT, after_id=msg.id)
             continue
 
         if kind == "started":
