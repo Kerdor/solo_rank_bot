@@ -11,6 +11,7 @@ from config import (ACCOUNTS, API_HASH, API_ID, BOT_USERNAME, RETRY_DELAY,
 from daily.runner import run_daily
 from daily.state import is_completed_today, mark_completed, utc_today
 from dungeon.cycle import run_cycle
+from dungeon.database import DungeonDatabase
 from telegram.chat import GameChat
 
 
@@ -50,11 +51,12 @@ async def account_loop(chat: GameChat, delay: float):
 async def main():
     check_config()
     os.makedirs("auth", exist_ok=True)
+    dungeon_db = DungeonDatabase()  # единое хранилище для всех аккаунтов
     chats = []
     for acc in ACCOUNTS:
         client = TelegramClient(acc["session"], API_ID, API_HASH)
         await client.start(phone=acc["phone"]) if acc.get("phone") else await client.start()
-        chats.append(GameChat(client, BOT_USERNAME, acc["name"], acc.get("allow_exhausted", False)))
+        chats.append(GameChat(client, BOT_USERNAME, acc["name"], acc.get("allow_exhausted", False), dungeon_db))
         log.info("[%s] вошёл", acc["name"])
 
     await asyncio.gather(*(
