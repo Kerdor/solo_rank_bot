@@ -1,33 +1,26 @@
-# PROJECT STATE
+# solo_rank_bot — состояние проекта
 
-## 2026-09-04 — Per-account energy waiting mode
+Селф-бот (Telethon) для Solo Rank, несколько аккаунтов, один asyncio-цикл на аккаунт.
+API, телефоны и аккаунты — в `.env` (образец `.env.example`), интервалы — в `config.py`. Запуск: `python main.py`. Тесты: `python -m pytest`.
 
-Added an independent energy-waiting setting for each Telegram account.
+## Структура
+- `main.py` — вход в аккаунты, цикл «ежедневки → данж» на каждый аккаунт со сдвигом старта.
+- `telegram/chat.py` — `GameChat`: очередь сообщений игры (новые + правки), send/wait/click, команда `/exhaust on|off` в «Избранном».
+- `telegram/buttons.py` — поиск кнопок по тексту (точно, потом по вхождению).
+- `daily/` — `trials.py` (правила сцена → кнопка), `runner.py` (прохождение /daily).
+- `dungeon/` — `cycle.py` (заход), `selector.py` (врата и сложность), `recovery.py` (HP/энергия).
+- `parsers/` — радар, сложности, профиль, отчёт, классификация сообщений.
 
-### Configuration
-- `WAIT_FOR_ENERGY_1=true|false`
-- `WAIT_FOR_ENERGY_2=true|false`
-- `WAIT_FOR_ENERGY_3=true|false`
-- `true` = wait for natural energy regeneration until the selected dungeon can be entered normally.
-- `false` = do not wait for natural energy regeneration; when the game offers `Войти в истощении`, the bot uses that option.
-- If the variable is omitted, the default is `true`, preserving the previous behavior.
-- The existing single-account fallback also supports `WAIT_FOR_ENERGY`.
+## Логика (по договорённости)
+- «У тебя есть ежедневный квест!» → `/daily`; ответ по ключевой фразе в ПОСЛЕДНЕМ абзаце сцены; стоп на «Ежедневная тренировка: 3/3».
+- Данж: врата с макс. DEF < эффективной мощности, затем макс. сложность с безопасной мощностью ≤ мощности. Приоритетные DEF — последнее сообщение из цифр в «Избранном».
+- Низкое HP: в данж не заходим, `/heal`, ждём по профилю до `HP_RESUME_PERCENT`.
+- Мало энергии: `/energy`; восстановилась → заново; нет → истощение (кнопка «Войти в истощении») если включено, иначе ждём энергию по профилю.
+- Кнопки «Отмена» и «Войти с риском» не нажимаем никогда.
 
-### Current behavior
-- Each account carries its own `wait_for_energy` mode into its independent dungeon loop.
-- Energy recovery and exhaustion behavior are therefore isolated per account.
-- HP recovery behavior remains unchanged: low HP can still trigger `/heal` and, when healing items are unavailable, natural HP recovery is still awaited.
-- When energy is insufficient, `/energy` is still attempted first. If no energy item is available and the account has `WAIT_FOR_ENERGY=false`, the bot clicks `Войти в истощении` instead of waiting.
-- With `WAIT_FOR_ENERGY=true`, the existing natural energy wait behavior is preserved.
-- Existing anti-spam handling for `/energy` and `/heal` remains in place.
+## Не реализовано / осознанно убрано из старой версии
+- Сбросы списка врат, горячие источники и травмы (системы старой версии, не подтверждены).
+- Выбор конкретных данжей для фарма кроме приоритетных DEF.
 
-### Bug fix — 2026-09-04
-- Fixed the runtime `TypeError` caused by passing `wait_for_energy=` to `resolve_warning()`, while the function parameter is named `should_wait_for_energy`.
-- `dungeon/cycle.py` now passes the setting with the correct keyword at the dungeon radar warning-handling call.
-
-### Changed files
-- `config.py` — parses per-account `WAIT_FOR_ENERGY_N` settings.
-- `main.py` — passes each account's setting into its own async dungeon loop.
-- `dungeon/cycle.py` — propagates the account-specific mode through dungeon radar, resource preparation, and warning handling; fixed the recovery argument mismatch.
-- `dungeon/recovery.py` — conditionally waits for energy or clicks `Войти в истощении` when waiting is disabled.
-- `.env.example` — documents the new settings.
+## Не проверено на живой игре
+- Ответ `/heal` без предмета, формат неизвестных сцен ежедневок, поведение игры после «Войти в истощении».

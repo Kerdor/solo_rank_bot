@@ -1,27 +1,25 @@
 # Python
 __pycache__/
 *.py[cod]
-*$py.class
+.pytest_cache/
 
 # Virtual environments
 .venv/
 venv/
 env/
 
-# Telethon sessions
+# Секреты
+.env
+
+# Telethon sessions (дают полный доступ к аккаунту!)
 *.session
 *.session-journal
 
-# IDE
+# IDE / OS
 .vscode/
 .idea/
-
-# Operating system
 .DS_Store
 Thumbs.db
 
 # Logs
 *.log
-
-# Environment variables
-.env

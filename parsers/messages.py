@@ -1,27 +1,34 @@
-"""Маркеры и классификация сообщений бота."""
+"""Маркеры и классификация сообщений игры (все маркеры — в нормализованном виде: нижний регистр, ё → е)."""
 
-WARN_NO_ENERGY_AND_HP = "Недостаточно энергии и низкое HP"
-WARN_NO_ENERGY = "Недостаточно энергии"
-WARN_LOW_HP = "Низкое HP"
+from parsers.text import norm
 
-ALREADY_IN_DUNGEON_MARKER = "уже находишься в данже"
-INJURY_MARKER = "Раны заживут через"
-HOT_SPRINGS_BUTTON = "Горячие источники"
-ALREADY_IN_SPRINGS_MARKER = "Горячие источники: сеанс"
-RECOVERY_DONE_MARKER = "Восстановление завершено"
-INJURY_STATUS_MARKER = "Травма:"
-START_RECOVERY_BUTTON = "Начать восстановление"
-ENTER_SUCCESS_MARKER = "Инстанс-данж запущен"
-REPORT_MARKER = "Отчёт инстанс-данжа"
+DAILY_NOTICE_MARKER = "ежедневный квест"
 
-ENERGY_WARNING_MARKER = "⚠️ Недостаточно энергии."
+ENERGY_RESTORED_MARKER = "энергия восстановлена"
+HEAL_EMPTY_MARKER = "лечебный предмет не найден"
+TOO_MANY_COMMANDS_MARKER = "слишком много команд"
+
 EXHAUSTION_BUTTON = "Войти в истощении"
 
 
-def classify_warning(text: str):
-    """Возвращает (need_energy, need_hp) или (False, False)."""
-    if WARN_NO_ENERGY_AND_HP in text:
-        return True, True
-    need_energy = WARN_NO_ENERGY in text
-    need_hp = WARN_LOW_HP in text
-    return need_energy, need_hp
+def classify(text: str) -> str:
+    """Тип сообщения игры при заходе в данж."""
+    t = norm(text)
+    if "радар врат уже открыт" in t:
+        return "radar_open"
+    if "низкое hp" in t:            # раньше энергии: бывает «Недостаточно энергии и низкое HP»
+        return "low_hp"
+    if "недостаточно энергии" in t:
+        return "low_energy"
+    if "радар врат активирован" in t:
+        return "radar"
+    if "выбери сложность" in t:
+        return "difficulty"
+    if "инстанс-данж запущен" in t:
+        return "started"
+    if "отчет инстанс-данжа" in t:
+        return "report"
+    # «Вы ещё в данже», «Вы уже находитесь в данже» и т.п. — по смыслу, а не по точной фразе
+    if "в данже" in t and any(w in t for w in ("еще", "уже", "находишь", "находите", "идет")):
+        return "already_in_dungeon"
+    return "unknown"

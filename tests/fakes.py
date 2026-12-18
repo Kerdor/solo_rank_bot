@@ -1,0 +1,59 @@
+"""Фейковый чат для проверки логики без Telegram."""
+
+import logging
+from collections import deque
+
+from telegram.buttons import find_button
+
+
+class Btn:
+    def __init__(self, text):
+        self.text = text
+
+
+class Msg:
+    def __init__(self, text, buttons=()):
+        self.raw_text = text
+        self.buttons = [[Btn(t)] for t in buttons] or None
+
+
+def _as_list(x):
+    return x if isinstance(x, list) else [x]
+
+
+class FakeChat:
+    """on_send: {команда: [ответ, ...]}, on_click: {кнопка: [ответ, ...]} — ответы выдаются по очереди."""
+
+    def __init__(self, on_send=None, on_click=None, allow_exhausted=False):
+        self.queue = deque()
+        self.sent, self.clicked = [], []
+        self.on_send = {k: deque(v) for k, v in (on_send or {}).items()}
+        self.on_click = {k: deque(v) for k, v in (on_click or {}).items()}
+        self.allow_exhausted = allow_exhausted
+        self.log = logging.getLogger("fake")
+        self.bot = "solo_rank_bot"
+
+    async def send(self, text):
+        self.sent.append(text)
+        q = self.on_send.get(text)
+        if q:
+            self.queue.extend(_as_list(q.popleft()))
+
+    async def wait(self, pred=None, timeout=0):
+        while self.queue:
+            msg = self.queue.popleft()
+            if pred is None or pred(msg):
+                return msg
+        return None
+
+    async def click(self, msg, text):
+        if find_button(msg, text) is None:
+            return False
+        self.clicked.append(text)
+        q = self.on_click.get(text)
+        if q:
+            self.queue.extend(_as_list(q.popleft()))
+        return True
+
+    async def favorite_defs(self):
+        return []

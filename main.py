@@ -1,67 +1,59 @@
-"""Selfbot для авто-прохождения данжей в Solo Rank."""
+"""Запуск: заполни .env (см. .env.example) и выполни  python main.py"""
 
 import asyncio
+import os
+import random
 
 from telethon import TelegramClient
 
-from config import API_ID, API_HASH, ACCOUNTS, RETRY_DELAY, log
+from config import (ACCOUNTS, API_HASH, API_ID, BOT_USERNAME, RETRY_DELAY,
+                    RUN_DAILY_ON_START, START_STAGGER, log)
+from daily.runner import run_daily
 from dungeon.cycle import run_cycle
+from telegram.chat import GameChat
+
+
+def check_config():
+    if not API_ID or not API_HASH:
+        raise SystemExit("Заполни API_ID и API_HASH в .env")
+    if not BOT_USERNAME or not ACCOUNTS:
+        raise SystemExit("В .env нужны BOT_USERNAME и хотя бы один аккаунт (SESSION_NAME_1)")
+
+
+async def account_loop(chat: GameChat, delay: float):
+    await asyncio.sleep(delay)
+    if RUN_DAILY_ON_START:
+        chat.daily_requested.set()
+    chat.log.info("работаю; режим истощения: %s", "вкл" if chat.allow_exhausted else "выкл")
+    while True:
+        if chat.daily_requested.is_set():
+            chat.daily_requested.clear()
+            try:
+                await run_daily(chat)
+            except Exception:
+                chat.log.exception("daily: ошибка")
+        try:
+            ok = await run_cycle(chat)
+        except Exception:
+            chat.log.exception("данж: ошибка")
+            ok = False
+        await asyncio.sleep(random.uniform(3, 6) if ok else RETRY_DELAY)
 
 
 async def main():
-    if not ACCOUNTS:
-        raise RuntimeError("Не настроен ни один Telegram-аккаунт.")
+    check_config()
+    os.makedirs("auth", exist_ok=True)
+    chats = []
+    for acc in ACCOUNTS:
+        client = TelegramClient(acc["session"], API_ID, API_HASH)
+        await client.start(phone=acc["phone"]) if acc.get("phone") else await client.start()
+        chats.append(GameChat(client, BOT_USERNAME, acc["name"], acc.get("allow_exhausted", False)))
+        log.info("[%s] вошёл", acc["name"])
 
-    log.info(f"Настроено аккаунтов: {len(ACCOUNTS)}")
-
-    clients = []
-
-    # Авторизация/подключение выполняется последовательно, чтобы Telegram-коды
-    # и возможный ввод 2FA не смешивались в консоли. После этого все аккаунты
-    # работают одновременно в отдельных asyncio-задачах.
-    for index, account in enumerate(ACCOUNTS, start=1):
-        client = TelegramClient(account["session_name"], API_ID, API_HASH)
-        log.info(f"[АККАУНТ {index}] Подключение: {account['session_name']}")
-
-        if account["phone"]:
-            await client.start(phone=account["phone"])
-        else:
-            await client.start()
-
-        clients.append((index, client, account["wait_for_energy"]))
-        mode = "ждать восстановления энергии" if account["wait_for_energy"] else "входить в истощении"
-        log.info(f"[АККАУНТ {index}] Авторизация завершена. Режим энергии: {mode}.")
-
-    async def run_connected_account(index, client, wait_for_energy):
-        try:
-            log.info(f"[АККАУНТ {index}] Начинаю бесконечный цикл данжей.")
-            while True:
-                try:
-                    await run_cycle(client, wait_for_energy)
-                except asyncio.TimeoutError as e:
-                    log.error(
-                        f"[АККАУНТ {index}] Таймаут ожидания ответа бота: {e}. "
-                        f"Пауза {RETRY_DELAY}с и повтор."
-                    )
-                    await asyncio.sleep(RETRY_DELAY)
-                except Exception as e:
-                    log.exception(
-                        f"[АККАУНТ {index}] Неожиданная ошибка: {e}. "
-                        f"Пауза {RETRY_DELAY}с и повтор."
-                    )
-                    await asyncio.sleep(RETRY_DELAY)
-        finally:
-            await client.disconnect()
-            log.info(f"[АККАУНТ {index}] Клиент отключён.")
-
-    try:
-        await asyncio.gather(
-            *(run_connected_account(index, client, wait_for_energy) for index, client, wait_for_energy in clients)
-        )
-    finally:
-        for _, client, _ in clients:
-            if client.is_connected():
-                await client.disconnect()
+    await asyncio.gather(*(
+        account_loop(chat, i * random.uniform(*START_STAGGER))
+        for i, chat in enumerate(chats)
+    ))
 
 
 if __name__ == "__main__":

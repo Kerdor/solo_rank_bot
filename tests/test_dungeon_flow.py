@@ -1,0 +1,89 @@
+import asyncio
+
+import pytest
+
+from dungeon.cycle import run_cycle
+from tests import samples as s
+from tests.fakes import FakeChat, Msg
+
+
+@pytest.fixture(autouse=True)
+def no_sleep(monkeypatch):
+    async def fake_sleep(*a, **k):
+        return None
+    monkeypatch.setattr(asyncio, "sleep", fake_sleep)
+
+
+def radar():
+    return Msg(s.RADAR, s.RADAR_BUTTONS)
+
+
+def difficulty():
+    return Msg(s.DIFFICULTY, s.DIFFICULTY_BUTTONS)
+
+
+def test_normal_run():
+    chat = FakeChat(
+        on_send={"/dungeon": [radar()]},
+        on_click={"Войти #1": [difficulty()],
+                  "Обычная": [[Msg(s.STARTED), Msg(s.REPORT)]]})
+    assert asyncio.run(run_cycle(chat)) is True
+    assert chat.clicked == ["Войти #1", "Обычная"]
+    assert chat.sent == ["/dungeon"]
+
+
+def test_low_hp_never_enters():
+    chat = FakeChat(on_send={
+        "/dungeon": [Msg(s.LOW_HP, ["✅ Войти с риском", "❌ Отмена"])],
+        "/heal": [Msg("Лечебный предмет не найден в инвентаре.")],
+        "/profile": [Msg(s.profile(803, 2650, 100, 184)), Msg(s.profile(2650, 2650, 100, 184))]})
+    assert asyncio.run(run_cycle(chat)) is True
+    assert chat.clicked == []                       # ни «Войти с риском», ни «Отмена»
+    assert chat.sent == ["/dungeon", "/heal", "/profile", "/profile"]   # /heal не повторяем без предмета
+
+
+def test_low_hp_and_energy_together_is_hp_first():
+    chat = FakeChat(on_send={
+        "/dungeon": [Msg("⚠️ Недостаточно энергии и низкое HP.\n\nВы собираетесь войти...", ["Отмена"])],
+        "/heal": [Msg("HP восстановлено: 263. HP: 2830.")],
+        "/profile": [Msg(s.profile(2830, 2830, 5, 184))]})
+    assert asyncio.run(run_cycle(chat)) is True
+    assert "/energy" not in chat.sent and chat.clicked == []
+
+
+def test_energy_restored_restarts():
+    chat = FakeChat(on_send={
+        "/dungeon": [Msg(s.LOW_ENERGY, s.LOW_ENERGY_BUTTONS)],
+        "/energy": [Msg("⚡ Энергия восстановлена: +34\nБаланс: 184/184 EN")]})
+    assert asyncio.run(run_cycle(chat)) is True
+    assert chat.clicked == [] and chat.sent == ["/dungeon", "/energy"]
+
+
+def test_low_energy_exhaustion_on():
+    chat = FakeChat(
+        allow_exhausted=True,
+        on_send={"/dungeon": [radar()], "/energy": [Msg("Энергия уже полная.")]},
+        on_click={"Войти #1": [difficulty()],
+                  "Обычная": [Msg(s.LOW_ENERGY, s.LOW_ENERGY_BUTTONS)],
+                  "Войти в истощении": [[Msg(s.STARTED), Msg(s.REPORT)]]})
+    assert asyncio.run(run_cycle(chat)) is True
+    assert chat.clicked == ["Войти #1", "Обычная", "Войти в истощении"]
+
+
+def test_low_energy_exhaustion_off_waits():
+    chat = FakeChat(
+        allow_exhausted=False,
+        on_send={"/dungeon": [radar()], "/energy": [Msg("Энергия уже полная.")],
+                 "/profile": [Msg(s.profile(2830, 2830, 10, 184)), Msg(s.profile(2830, 2830, 184, 184))]},
+        on_click={"Войти #1": [difficulty()],
+                  "Обычная": [Msg(s.LOW_ENERGY, s.LOW_ENERGY_BUTTONS)]})
+    assert asyncio.run(run_cycle(chat)) is True
+    assert chat.clicked == ["Войти #1", "Обычная"]           # истощение не нажимали
+    assert chat.sent.count("/profile") == 2                  # ждали по профилю, пока энергия ≥ 38
+
+
+def test_no_safe_gates():
+    weak = s.RADAR.replace("Эффективная мощность: 836", "Эффективная мощность: 300")
+    chat = FakeChat(on_send={"/dungeon": [Msg(weak, s.RADAR_BUTTONS)]})
+    assert asyncio.run(run_cycle(chat)) is True
+    assert chat.clicked == []

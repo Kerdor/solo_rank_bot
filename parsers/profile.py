@@ -1,34 +1,28 @@
-"""Парсеры данных профиля."""
+"""Парсеры профиля охотника."""
 
 import re
 
+from parsers.text import to_int
 
-POWER_RE = re.compile(r"Мощь:\s*(\d+)")
-HP_PERCENT_RE = re.compile(r"HP:\s*\d+/\d+\s*\((\d+)%\)")
-ENERGY_RE = re.compile(r"⚡️\s*(\d+)\s*/\s*(\d+)\s*→\s*(?:max|Макс\.)\s*(?:(\d+)ч\s*)?(?:(\d+)м)?")
+NUM = r"([\d \u00a0]+)"
 
-
-def parse_power(text: str) -> int:
-    m = POWER_RE.search(text)
-    if not m:
-        raise ValueError(f"Не смог найти 'Мощь' в ответе /profile:\n{text}")
-    return int(m.group(1))
+POWER_RE = re.compile(r"Мощь:\s*" + NUM)
+HP_RE = re.compile(r"HP:\s*" + NUM + r"/\s*" + NUM)
+ENERGY_RE = re.compile(r"⚡\uFE0F?\s*" + NUM + r"/\s*" + NUM)
 
 
-def parse_hp_percent(text: str):
-    """Возвращает текущий % HP из профиля, либо None если не нашли."""
-    m = HP_PERCENT_RE.search(text)
-    return int(m.group(1)) if m else None
+def parse_power(text: str):
+    m = POWER_RE.search(text or "")
+    return to_int(m[1]) if m else None
+
+
+def parse_hp(text: str):
+    """(текущее, максимум) или None."""
+    m = HP_RE.search(text or "")
+    return (to_int(m[1]), to_int(m[2])) if m else None
 
 
 def parse_energy(text: str):
-    """Возвращает (текущая энергия, максимум, минут до полного восстановления) или None."""
-    m = ENERGY_RE.search(text)
-    if not m:
-        return None
-
-    current = int(m.group(1))
-    maximum = int(m.group(2))
-    hours = int(m.group(3) or 0)
-    minutes = int(m.group(4) or 0)
-    return current, maximum, hours * 60 + minutes
+    """(текущая, максимум) или None."""
+    m = ENERGY_RE.search(text or "")
+    return (to_int(m[1]), to_int(m[2])) if m else None
