@@ -66,6 +66,7 @@ class DungeonDatabase:
             "victories": 0,
             "defeats": 0,
             "empty_runs": 0,
+            "loot_observations": 0,
             "loot": {},
         })
 
@@ -109,6 +110,8 @@ class DungeonDatabase:
 
         loot = info.get("loot") or {}
         empty = bool(info.get("empty_loot")) and not loot
+        if loot or empty:
+            dungeon["loot_observations"] += 1
         if empty:
             dungeon["empty_runs"] += 1
 
