@@ -43,7 +43,7 @@ class DungeonDatabase:
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as file:
                 json.dump(self.data, file, ensure_ascii=False, indent=2)
-                file.write("\\n")
+                file.write("\n")
                 file.flush()
                 os.fsync(file.fileno())
             os.replace(temp_path, self.path)
