@@ -22,11 +22,12 @@ class _TaggedLogger(logging.LoggerAdapter):
 
 
 class GameChat:
-    def __init__(self, client, bot_username, name, allow_exhausted=False):
+    def __init__(self, client, bot_username, name, allow_exhausted=False, dungeon_db=None):
         self.client = client
         self.bot = bot_username
         self.name = name
         self.allow_exhausted = allow_exhausted
+        self.dungeon_db = dungeon_db
         self.log = _TaggedLogger(base_log, {"name": name})
         self.inbox: asyncio.Queue = asyncio.Queue()
         self.daily_requested = asyncio.Event()
