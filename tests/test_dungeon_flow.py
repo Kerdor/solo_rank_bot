@@ -3,6 +3,8 @@ import asyncio
 import pytest
 
 from dungeon.cycle import run_cycle
+from parsers.messages import classify
+from telegram.buttons import find_button
 from tests import samples as s
 from tests.fakes import FakeChat, Msg
 
@@ -30,6 +32,28 @@ def test_normal_run():
     assert asyncio.run(run_cycle(chat)) is True
     assert chat.clicked == ["Войти #1", "Обычная"]
     assert chat.sent == ["/dungeon"]
+
+
+def test_risk_confirmation_is_recognized():
+    assert classify(s.RISK_CONFIRMATION) == "risk_confirmation"
+
+
+def test_risk_confirmation_clicks_button_ignoring_emoji():
+    chat = FakeChat(
+        on_send={"/dungeon": [radar()]},
+        on_click={
+            "Войти #1": [Msg(s.RISK_CONFIRMATION, s.RISK_CONFIRMATION_BUTTONS)],
+            "Войти с риском": [[Msg(s.STARTED), Msg(s.REPORT)]],
+        })
+    assert asyncio.run(run_cycle(chat)) is True
+    assert chat.clicked == ["Войти #1", "🗡 Войти 🔥 с 😈 риском"]
+
+
+def test_button_matching_ignores_emoji_inside_words():
+    msg = Msg("подтверждение", ["⚔️ Войти 🔥 с 😈 риском", "❌ Отмена"])
+    button = find_button(msg, "Войти с риском")
+    assert button is not None
+    assert button.text == "⚔️ Войти 🔥 с 😈 риском"
 
 
 def test_low_hp_never_enters():
