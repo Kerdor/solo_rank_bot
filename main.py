@@ -9,6 +9,7 @@ from telethon import TelegramClient
 from config import (ACCOUNTS, API_HASH, API_ID, BOT_USERNAME, RETRY_DELAY,
                     RUN_DAILY_ON_START, START_STAGGER, log)
 from daily.runner import run_daily
+from daily.state import is_completed_today, mark_completed
 from dungeon.cycle import run_cycle
 from telegram.chat import GameChat
 
@@ -28,10 +29,16 @@ async def account_loop(chat: GameChat, delay: float):
     while True:
         if chat.daily_requested.is_set():
             chat.daily_requested.clear()
-            try:
-                await run_daily(chat)
-            except Exception:
-                chat.log.exception("daily: ошибка")
+            if is_completed_today(chat.name):
+                chat.log.info("daily: сегодня уже выполнены (UTC) — пропускаю")
+            else:
+                try:
+                    if await run_daily(chat):
+                        mark_completed(chat.name)
+                        chat.log.info("daily: дата выполнения сохранена (UTC %s)",
+                                      __import__("daily.state", fromlist=["utc_today"]).utc_today())
+                except Exception:
+                    chat.log.exception("daily: ошибка")
         try:
             ok = await run_cycle(chat)
         except Exception:
