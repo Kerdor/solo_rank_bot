@@ -4,10 +4,10 @@ import re
 
 from parsers.text import to_int
 
-HP_AFTER_RE = re.compile(r"Здоровье:\\s*([\\d \\u00a0]+)/\\s*([\\d \\u00a0]+)")
-LOCATION_RE = re.compile(r"^\\s*📍\\s*(.+?)\\s*\\[([A-Za-zА-Яа-яЁё]+)\\]\\s*$", re.MULTILINE)
-ITEM_RE = re.compile(r"^\\s*(?:[•·▪▫\\-]\\s*)?(.+?)\\s*[xх×]\\s*(\\d+)\\s*$", re.IGNORECASE)
-NOTHING_VALUABLE_RE = re.compile(r"ничего\\s+ценного", re.IGNORECASE)
+HP_AFTER_RE = re.compile(r"Здоровье:\s*([\d \u00a0]+)/\s*([\d \u00a0]+)")
+LOCATION_RE = re.compile(r"^\s*📍\s*(.+?)\s*\[([A-Za-zА-Яа-яЁё]+)\]\s*$", re.MULTILINE)
+ITEM_RE = re.compile(r"^\s*(?:[•·▪▫\-]\s*)?(.+?)\s*[xх×]\s*(\d+)\s*$", re.IGNORECASE)
+NOTHING_VALUABLE_RE = re.compile(r"ничего\s+ценного", re.IGNORECASE)
 
 NON_LOOT_NAMES = {
     "xp", "опыт", "золото", "gold", "материалы", "редкий дроп",
@@ -23,9 +23,9 @@ def _parse_loot(text: str) -> dict:
         if not match:
             continue
         name = match[1].strip()
-        name = re.sub(r"^(?:добыча|предметы)\\s*:\\s*", "", name, flags=re.IGNORECASE)
+        name = re.sub(r"^(?:добыча|предметы)\s*:\s*", "", name, flags=re.IGNORECASE)
         name = name.strip(":： ")
-        name = re.sub(r"^[^\\wА-Яа-яЁё]+", "", name).strip()
+        name = re.sub(r"^[^\wА-Яа-яЁё]+", "", name).strip()
         if not name or name.casefold() in NON_LOOT_NAMES:
             continue
         quantity = int(match[2])
