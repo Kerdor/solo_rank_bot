@@ -28,7 +28,12 @@ def test_profile():
 
 def test_report_and_eta():
     r = parse_report(s.REPORT)
-    assert r == {"result": "ПОБЕДА", "hp": (2371, 2830)}
+    assert r["result"] == "ПОБЕДА"
+    assert r["hp"] == (2371, 2830)
+    assert r["dungeon_name"] == "Загадочная библиотека"
+    assert r["rank"] == "A"
+    assert r["loot"] == {}
+    assert r["empty_loot"] is False
     assert parse_eta_minutes(s.STARTED) == 3
 
 
@@ -41,3 +46,25 @@ def test_classify():
     assert classify(s.STARTED) == "started"
     assert classify(s.REPORT) == "report"
     assert classify("что-то другое") == "unknown"
+
+
+
+def test_report_parses_loot_and_empty_result():
+    report = """📜 Отчёт инстанс-данжа
+✅ ПОБЕДА
+📍 Пещера мутировавших пауков [E]
+📦 Добыча:
+• Липкая паутина x4
+• Ядовитая железа ×2"""
+    parsed = parse_report(report)
+    assert parsed["dungeon_name"] == "Пещера мутировавших пауков"
+    assert parsed["rank"] == "E"
+    assert parsed["loot"] == {"Липкая паутина": 4, "Ядовитая железа": 2}
+    assert parsed["empty_loot"] is False
+
+    empty = parse_report("""📜 Отчёт инстанс-данжа
+✅ ПОБЕДА
+📍 Лагерь Кобольдов-разведчиков [E]
+Добыча: ничего ценного""")
+    assert empty["loot"] == {}
+    assert empty["empty_loot"] is True
