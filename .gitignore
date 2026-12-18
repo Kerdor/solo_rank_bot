@@ -23,3 +23,7 @@ Thumbs.db
 
 # Logs
 *.log
+
+# Локальное состояние выполнения ежедневок (не коммитить)
+daily_state.json
+daily_state.json.tmp
