@@ -37,6 +37,7 @@ def test_reports_accumulate_loot_and_empty_runs(tmp_path):
     assert dungeon["runs"] == 3
     assert dungeon["victories"] == 3
     assert dungeon["empty_runs"] == 1
+    assert dungeon["loot_observations"] == 3
     assert dungeon["loot"]["Липкая паутина"] == {
         "drops": 2,
         "quantity_total": 6,
