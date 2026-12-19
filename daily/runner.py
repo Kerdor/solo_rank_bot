@@ -20,6 +20,7 @@ DONE_RE = re.compile(r"Ежедневная тренировка:\s*3/3")
 MENU_LINE_RE = re.compile(r"^\s*(\d+)\.\s+(.+?)\s+·\s+.+?\s+·\s+(.+?)\s*$", re.M)
 SCORE_RE = re.compile(r"Верно:\s*(\d+)\s*·\s*ошибок:\s*(\d+)")
 STEP_RE = re.compile(r"шаг\s+(\d+)/(\d+)")
+SEQUENCE_RE = re.compile(r"Запомни порядок:\s*(.+)", re.I)
 
 DONE_WORDS = ("пройден", "выполнен", "заверш", "готов")
 NOT_DONE_WORDS = ("не пройд", "не выполн", "не засчитан", "провал")
@@ -45,6 +46,12 @@ def _is_failure(text: str) -> bool:
         return True
     score, step = SCORE_RE.search(text), STEP_RE.search(n)
     return bool(score and step and int(score[2]) * 2 >= int(step[2]))   # ≥50% ошибок
+
+
+def _sequence_key(value: str) -> tuple[str, ...]:
+    """Нормализует последовательность, не завися от вида стрелок и пробелов."""
+    parts = re.split(r"\s*(?:→|->|➜|⟶)\s*", value or "")
+    return tuple(re.sub(r"[^a-zа-я0-9]", "", norm(part)) for part in parts if part.strip())
 
 
 def _judge(chat, pending, text: str):
@@ -96,6 +103,7 @@ async def run_daily(chat) -> bool:
     chat.log.info("daily: старт")
     await chat.send("/daily")
     last, pending, failed = None, None, 0
+    remembered_sequence = None
 
     for _ in range(MAX_MESSAGES):
         msg = await chat.wait(timeout=RESPONSE_TIMEOUT)
@@ -110,6 +118,41 @@ async def run_daily(chat) -> bool:
         msg = await _loaded(chat, msg)
         _judge(chat, pending, text)
         pending = None
+
+        # ---- задания на запоминание последовательности ----
+        if "запомните последовательность" in n and "запомни порядок" in n:
+            match = SEQUENCE_RE.search(text)
+            if not match:
+                chat.log.error("daily: не удалось прочитать запоминаемую последовательность:\n%s", text)
+                await _record_unknown(chat, msg)
+                return False
+            remembered_sequence = match.group(1).strip()
+            if not _first_button(msg, ("Я запомнил",)):
+                chat.log.error("daily: нет кнопки подтверждения запоминания")
+                await _record_unknown(chat, msg)
+                return False
+            chat.log.info("daily: запомнил последовательность: %s", remembered_sequence)
+            if not await chat.click(msg, "Я запомнил"):
+                return False
+            continue
+
+        if "исходная последовательность скрыта" in n:
+            options = answer_options(button_texts(msg))
+            expected = _sequence_key(remembered_sequence) if remembered_sequence else ()
+            answer = next((option for option in options
+                           if expected and _sequence_key(option) == expected), None)
+            if answer is None:
+                chat.log.error("daily: не нашёл сохранённую последовательность среди вариантов:\n%s", text)
+                await _record_unknown(chat, msg)
+                return False
+            key = scene_key(text)
+            score = SCORE_RE.search(text)
+            pending = (key, answer, int(score[1]), int(score[2])) if score else None
+            chat.log.info("daily: восстановил последовательность: %s", answer)
+            if not await chat.click(msg, answer):
+                return False
+            remembered_sequence = None
+            continue
 
         # ---- меню ежедневных испытаний ----
         if "твой прогресс" in n:
