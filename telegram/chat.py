@@ -14,6 +14,7 @@ from config import log as base_log
 from parsers.messages import DAILY_NOTICE_MARKER, classify
 from parsers.text import norm
 from telegram.buttons import button_texts, find_button
+from telegram.capture import MessageCapture
 
 
 class _TaggedLogger(logging.LoggerAdapter):
@@ -28,6 +29,7 @@ class GameChat:
         self.name = name
         self.allow_exhausted = allow_exhausted
         self.dungeon_db = dungeon_db
+        self.capture = MessageCapture(name)
         self.log = _TaggedLogger(base_log, {"name": name})
         self.inbox: asyncio.Queue = asyncio.Queue()
         self.daily_requested = asyncio.Event()
@@ -54,6 +56,7 @@ class GameChat:
             await msg.get_buttons()   # без этого msg.buttons у события часто пустые
         except Exception:
             pass
+        self.capture.record(msg, "edited" if getattr(event, "edit_date", None) else "new")
         self.inbox.put_nowait(msg)
 
     async def _on_toggle(self, event):

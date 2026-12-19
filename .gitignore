@@ -31,3 +31,6 @@ dungeon_data.json
 dungeon_data.json.*.tmp
 team_resources.json
 team_resources.json.*.tmp
+
+# Автоматическая выгрузка сообщений и кнопок игры (локальные диагностические данные)
+debug_capture/
