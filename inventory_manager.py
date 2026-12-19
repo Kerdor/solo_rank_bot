@@ -191,6 +191,7 @@ async def run():
         BOT_USERNAME,
         account["name"],
         account.get("allow_exhausted", False),
+        action_gap=(3.0, 5.0),  # быстрее только для ручного управления инвентарём
     )
     try:
         print(f"Подключён аккаунт: {account['name']}")

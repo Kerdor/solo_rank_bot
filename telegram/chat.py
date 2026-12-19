@@ -24,12 +24,16 @@ class _TaggedLogger(logging.LoggerAdapter):
 
 
 class GameChat:
-    def __init__(self, client, bot_username, name, allow_exhausted=False, dungeon_db=None):
+    def __init__(self, client, bot_username, name, allow_exhausted=False, dungeon_db=None,
+                 action_gap=ACTION_GAP, max_actions_per_minute=MAX_ACTIONS_PER_MINUTE):
         self.client = client
         self.bot = bot_username
         self.name = name
         self.allow_exhausted = allow_exhausted
         self.dungeon_db = dungeon_db
+        # Можно переопределить темп для отдельной утилиты, не меняя основной бот.
+        self.action_gap = action_gap
+        self.max_actions_per_minute = max_actions_per_minute
         self.capture = MessageCapture(name)
         self.inventory = InventoryManager(self)
         self.log = _TaggedLogger(base_log, {"name": name})
@@ -75,8 +79,8 @@ class GameChat:
     async def _throttle(self):
         """Пауза перед отправкой/нажатием: не чаще ACTION_GAP и не больше MAX_ACTIONS_PER_MINUTE в минуту."""
         slow = 2 if time.monotonic() < self._slow_until else 1
-        gap = random.uniform(*ACTION_GAP) * slow
-        cap = max(1, MAX_ACTIONS_PER_MINUTE // slow)
+        gap = random.uniform(*self.action_gap) * slow
+        cap = max(1, self.max_actions_per_minute // slow)
         now = time.monotonic()
         while self._action_times and now - self._action_times[0] >= 60:
             self._action_times.popleft()
