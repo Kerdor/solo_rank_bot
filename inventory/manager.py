@@ -82,29 +82,45 @@ class InventoryManager:
 
         action = "👕 Снять" if not equipped else "Экипировать"
 
-        # Новый формат pn: содержит отдельный непрозрачный токен каждой
-        # кнопки, а не постоянный ID экземпляра. Безопасно подтверждаем его
-        # только по редактированию той же карточки; переход к списку запрещён.
+        # Новый формат pn: содержит одноразовые токены кнопок, а не ID
+        # экземпляра. Игра может обновить карточку или закрыть её и показать
+        # изменённый список. Во втором случае подтверждаем только уникальное
+        # совпадение по названию и состоянию; дубликаты считаем неоднозначными.
         if card.item_id.startswith("pn:"):
             if action not in card.actions:
                 raise InventoryError(f"В карточке нет действия «{action}»")
             if not await self.chat.click(card_message, action):
                 raise InventoryError(f"Не удалось нажать «{action}»")
             result = await self.chat.wait(
-                is_item_card,
+                lambda msg: is_item_card(msg) or is_inventory_list(msg),
                 after_id=card_message.id,
                 allow_edit_id=card_message.id,
                 previous_text=card_message.raw_text or "",
             )
             if result is None:
                 raise InventoryError(
-                    "После действия pn: игра не обновила исходную карточку; "
-                    "результат не подтверждён"
+                    "После действия pn: игра не вернула обновлённую карточку "
+                    "или список инвентаря; результат не подтверждён"
                 )
-            updated = parse_item_card(result)
-            if updated.name != card.name or updated.equipped is not equipped:
+            if is_item_card(result):
+                updated = parse_item_card(result)
+                if updated.name != card.name or updated.equipped is not equipped:
+                    raise InventoryError(
+                        f"Игра не подтвердила изменение экипировки предмета «{card.name}»"
+                    )
+                return result
+
+            page = parse_inventory_page(result.raw_text or "")
+            candidates = [item for item in page.items if item.name == card.name]
+            if len(candidates) != 1:
                 raise InventoryError(
-                    f"Игра не подтвердила изменение экипировки предмета «{card.name}»"
+                    f"После действия найдено совпадений «{card.name}»: {len(candidates)}; "
+                    "нельзя однозначно подтвердить нужный экземпляр"
+                )
+            if candidates[0].equipped is not equipped:
+                raise InventoryError(
+                    f"Список обновился, но состояние экипировки «{card.name}» "
+                    "не соответствует ожидаемому"
                 )
             return result
         if action not in card.actions:
