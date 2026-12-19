@@ -2,6 +2,7 @@
 
 import asyncio
 import random
+import re
 
 from config import (COMMAND_DELAY, ENERGY_CHECK_INTERVAL, HP_CHECK_INTERVAL,
                     HP_RESUME_PERCENT, RESPONSE_TIMEOUT)
@@ -9,6 +10,7 @@ from parsers.messages import (ENERGY_RESTORED_MARKER, HEAL_EMPTY_MARKER,
                               TOO_MANY_COMMANDS_MARKER)
 from parsers.profile import parse_energy, parse_hp
 from parsers.text import norm
+from telegram.buttons import find_button
 
 
 async def _command(chat, cmd: str, timeout: float = 20) -> str:
@@ -26,9 +28,76 @@ async def _command(chat, cmd: str, timeout: float = 20) -> str:
     return text
 
 
+def _duration_seconds(text: str):
+    """Читает длительность вида «3м 52с»."""
+    match = re.search(r"(?:(\\d+)\\s*м)?\\s*(?:(\\d+)\\s*с)?", text or "")
+    if not match or not any(match.groups()):
+        return None
+    return int(match[1] or 0) * 60 + int(match[2] or 0)
+
+
+async def _recover_in_hot_springs(chat, profile_msg) -> bool:
+    """Если в профиле появилась кнопка «Источники», запускает лечение и выходит после сеанса."""
+    if not find_button(profile_msg, "Источники"):
+        return False
+
+    chat.log.info("в профиле доступны горячие источники — запускаю восстановление")
+    if not await chat.click(profile_msg, "Источники"):
+        return False
+
+    screen = await chat.wait(
+        lambda m: "горячие источники" in norm(m.raw_text or "")
+        and find_button(m, "Начать восстановление"),
+        RESPONSE_TIMEOUT,
+    )
+    if screen is None:
+        chat.log.warning("не получил экран горячих источников")
+        return False
+
+    if not await chat.click(screen, "Начать восстановление"):
+        return False
+
+    active = await chat.wait(
+        lambda m: "активный сеанс" in norm(m.raw_text or "")
+        and find_button(m, "Покинуть источники"),
+        RESPONSE_TIMEOUT,
+    )
+    if active is None:
+        chat.log.warning("не получил подтверждение начала лечения в источниках")
+        return False
+
+    remaining = _duration_seconds(active.raw_text)
+    if remaining is None:
+        chat.log.warning("не смог определить длительность сеанса горячих источников")
+        return False
+
+    chat.log.info("сеанс горячих источников: жду %s сек", remaining)
+    await asyncio.sleep(remaining + 2)
+
+    # После ожидания берём актуальную версию карточки: таймер мог обновить её.
+    if hasattr(chat, "client"):
+        try:
+            active = await chat.client.get_messages(chat.bot, ids=active.id) or active
+        except Exception:
+            pass
+
+    if not await chat.click(active, "Покинуть источники"):
+        chat.log.warning("сеанс завершён, но не удалось нажать «Покинуть источники»")
+        return False
+
+    chat.log.info("восстановление в горячих источниках завершено")
+    return True
+
+
 async def read_profile(chat):
     await chat.send("/profile")
     msg = await chat.wait(lambda m: "профиль охотника" in norm(m.raw_text), RESPONSE_TIMEOUT)
+    if not msg:
+        return None
+    if await _recover_in_hot_springs(chat, msg):
+        # Источники могли изменить HP и энергию — перечитываем профиль после выхода.
+        await chat.send("/profile")
+        msg = await chat.wait(lambda m: "профиль охотника" in norm(m.raw_text), RESPONSE_TIMEOUT)
     return msg.raw_text if msg else None
 
 
