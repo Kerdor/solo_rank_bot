@@ -160,8 +160,6 @@ async def run_daily(chat) -> bool:
                 chat.log.error("daily: не из чего выбирать:\n%s", text)
                 await _record_unknown(chat, msg)
                 return False
-            if why == "проба":
-                await _record_unknown(chat, msg)
             chat.log.info("daily: %s (%s)", answer, why)
             score = SCORE_RE.search(text)
             pending = (key, answer, int(score[1]), int(score[2])) if score else None
