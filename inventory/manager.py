@@ -79,7 +79,14 @@ class InventoryManager:
             raise InventoryError("После изменения экипировки игра не вернула список")
         page = parse_inventory_page(result.raw_text or "")
         candidates = [item for item in page.items if item.name == card.name]
-        if not any(item.equipped == equipped for item in candidates):
+        # В списке нет UUID, поэтому для снятия проверяем, что среди предметов
+        # с тем же названием больше не осталось экипированного экземпляра.
+        verified = (
+            any(item.equipped for item in candidates)
+            if equipped
+            else bool(candidates) and not any(item.equipped for item in candidates)
+        )
+        if not verified:
             raise InventoryError(
                 f"Игра не подтвердила изменение экипировки предмета «{card.name}»"
             )
