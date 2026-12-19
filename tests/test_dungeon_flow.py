@@ -159,3 +159,45 @@ def test_cycle_discovers_all_radar_gates_and_records_report(tmp_path):
     assert "Загадочная библиотека" in catalog
     assert database.data["dungeons"]["B"]["Багровая пустошь"]["runs"] == 0
     assert catalog["Загадочная библиотека"]["runs"] == 1
+
+
+def test_profile_uses_hot_springs_when_button_is_available():
+    from dungeon.recovery import read_profile
+
+    before = Msg("Профиль охотника\nHP: 4/190", ["Источники", "Инвентарь"])
+    source_menu = Msg(
+        "♨️ ГОРЯЧИЕ ИСТОЧНИКИ • ВОССТАНОВЛЕНИЕ\n"
+        "Текущая травма: Лёгкая\nВ горячих водах: 3м 53с",
+        ["Начать восстановление", "Назад к профилю"],
+    )
+    active = Msg(
+        "♨️ ГОРЯЧИЕ ИСТОЧНИКИ • ВОССТАНОВЛЕНИЕ\n"
+        "Активный сеанс: 1 из 1\nОсталось времени: 0с",
+        ["Покинуть источники", "Назад к профилю"],
+    )
+    after = Msg("Профиль охотника\nHP: 190/190", ["Инвентарь"])
+    chat = FakeChat(
+        on_send={"/profile": [before, after]},
+        on_click={
+            "Источники": [source_menu],
+            "Начать восстановление": [active],
+            "Покинуть источники": [],
+        },
+    )
+
+    result = asyncio.run(read_profile(chat))
+
+    assert "HP: 190/190" in result
+    assert chat.clicked == ["Источники", "Начать восстановление", "Покинуть источники"]
+    assert chat.sent == ["/profile", "/profile"]
+
+
+def test_profile_without_sources_does_not_start_recovery():
+    from dungeon.recovery import read_profile
+
+    profile = Msg("Профиль охотника\nHP: 190/190", ["Инвентарь"])
+    chat = FakeChat(on_send={"/profile": [profile]})
+
+    assert asyncio.run(read_profile(chat)) == profile.raw_text
+    assert chat.clicked == []
+    assert chat.sent == ["/profile"]
