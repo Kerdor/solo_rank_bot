@@ -180,3 +180,44 @@ def test_equip_rejects_card_without_item_id():
         asyncio.run(InventoryManager(chat).set_equipped(card, True))
 
     assert chat.clicked == []
+
+
+def make_pn_card(name, equipped):
+    status = "Экипировано" if equipped else "Доступен"
+    action = "👕 Снять" if equipped else "Экипировать"
+    callback = b"pn:opaque-button-token"
+    button = SimpleNamespace(text=action, button=SimpleNamespace(data=callback))
+    return SimpleNamespace(
+        id=200,
+        raw_text=f"{name}\nТип: Оружие\nСтатус: {status}",
+        buttons=[[button]],
+    )
+
+
+def test_parse_item_card_recognizes_pn_action_token():
+    card = parse_item_card(make_pn_card("Ржавый кинжал", True))
+    assert card.item_id == "pn:opaque-button-token"
+    assert card.equipped is True
+    assert card.actions == ("👕 Снять",)
+
+
+def test_pn_unequip_verifies_same_edited_card_without_comparing_tokens():
+    original = make_pn_card("Ржавый кинжал", True)
+    updated = make_pn_card("Ржавый кинжал", False)
+    chat = FakeChat(updated)
+
+    result = asyncio.run(InventoryManager(chat).set_equipped(original, False))
+
+    assert result is updated
+    assert chat.clicked == [(original, "👕 Снять")]
+
+
+def test_pn_equip_fails_closed_if_game_returns_inventory_list():
+    original = make_pn_card("Ржавый кинжал", False)
+    listing = SimpleNamespace(raw_text=LIST_TEXT, id=201)
+    chat = FakeChat(listing)
+
+    with pytest.raises(InventoryError, match="не обновила исходную карточку"):
+        asyncio.run(InventoryManager(chat).set_equipped(original, True))
+
+    assert chat.clicked == [(original, "Экипировать")]

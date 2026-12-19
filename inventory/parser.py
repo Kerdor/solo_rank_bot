@@ -94,17 +94,32 @@ def _button_data(button) -> bytes | None:
 
 
 def _item_id_from_buttons(msg) -> str | None:
-    for row in (getattr(msg, "buttons", None) or []):
-        for button in row:
-            data = _button_data(button)
-            if not data:
-                continue
-            decoded = data.decode("utf-8", errors="ignore")
-            if not decoded.startswith("inv:"):
-                continue
+    """Извлекает идентификатор старого inv: или маркер новой pn-кнопки.
+
+    Значение pn: — одноразовый токен конкретной кнопки, а не ID предмета.
+    Оно используется только для распознавания формата; подтверждение такого
+    действия выполняется по изменению исходной карточки.
+    """
+    buttons = [
+        button
+        for row in (getattr(msg, "buttons", None) or [])
+        for button in row
+    ]
+    for button in buttons:
+        data = _button_data(button)
+        if not data:
+            continue
+        decoded = data.decode("utf-8", errors="ignore")
+        if decoded.startswith("inv:"):
             match = _UUID.search(decoded)
             if match:
                 return match.group(1).lower()
+
+    for button in buttons:
+        data = _button_data(button)
+        label = (getattr(button, "text", None) or "").strip()
+        if data and data.startswith(b"pn:") and label in {"Экипировать", "👕 Снять"}:
+            return "pn:" + data.decode("utf-8", errors="ignore")[3:]
     return None
 
 

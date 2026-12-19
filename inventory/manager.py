@@ -81,6 +81,32 @@ class InventoryManager:
             return card_message
 
         action = "👕 Снять" if not equipped else "Экипировать"
+
+        # Новый формат pn: содержит отдельный непрозрачный токен каждой
+        # кнопки, а не постоянный ID экземпляра. Безопасно подтверждаем его
+        # только по редактированию той же карточки; переход к списку запрещён.
+        if card.item_id.startswith("pn:"):
+            if action not in card.actions:
+                raise InventoryError(f"В карточке нет действия «{action}»")
+            if not await self.chat.click(card_message, action):
+                raise InventoryError(f"Не удалось нажать «{action}»")
+            result = await self.chat.wait(
+                is_item_card,
+                after_id=card_message.id,
+                allow_edit_id=card_message.id,
+                previous_text=card_message.raw_text or "",
+            )
+            if result is None:
+                raise InventoryError(
+                    "После действия pn: игра не обновила исходную карточку; "
+                    "результат не подтверждён"
+                )
+            updated = parse_item_card(result)
+            if updated.name != card.name or updated.equipped is not equipped:
+                raise InventoryError(
+                    f"Игра не подтвердила изменение экипировки предмета «{card.name}»"
+                )
+            return result
         if action not in card.actions:
             raise InventoryError(f"В карточке нет действия «{action}»")
         if not await self.chat.click(card_message, action):
