@@ -2,7 +2,7 @@
 
 from datetime import datetime, timezone
 
-from game_state.models import GameState
+from game_state.models import GameState, Vitals
 from parsers.profile import parse_energy, parse_hp, parse_power
 
 
@@ -30,7 +30,7 @@ def build_game_state(
         observed_at=observed_at or datetime.now(timezone.utc),
         source_message_id=source_message_id,
         power=parse_power(text),
-        vitals=__import__("game_state.models", fromlist=["Vitals"]).Vitals(
+        vitals=Vitals(
             hp_current=hp[0] if hp else None,
             hp_max=hp[1] if hp else None,
             energy_current=energy[0] if energy else None,
