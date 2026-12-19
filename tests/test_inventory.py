@@ -1,4 +1,4 @@
-"""Тесты парсера и операций универсального инвентаря."""
+"""Тесты парсера универсального инвентаря."""
 
 import asyncio
 from types import SimpleNamespace
@@ -52,6 +52,7 @@ class FakeChat:
 
 def test_parse_inventory_page_keeps_duplicate_items_separate():
     page = parse_inventory_page(LIST_TEXT)
+
     assert page.category == "Оружие"
     assert page.total_items == 3
     assert (page.page, page.pages) == (1, 1)
@@ -71,12 +72,43 @@ def test_category_aliases_are_shared_for_all_equipment_slots():
 
 
 def test_parse_item_card_and_uuid_from_callback():
-    card = make_card("Отравленный нож", "9aef014b-5536-45ef-80a6-1fa3705c7560", False)
-    parsed = parse_item_card(card)
-    assert parsed.name == "Отравленный нож"
-    assert parsed.equipped is False
-    assert parsed.item_id == "9aef014b-5536-45ef-80a6-1fa3705c7560"
-    assert parsed.actions == ("Экипировать",)
+    callback = (
+        b"inv:e:3de46a2c3a0d:9aef014b-5536-45ef-80a6-1fa3705c7560::"
+    )
+    button = SimpleNamespace(
+        text="Экипировать",
+        button=SimpleNamespace(data=callback),
+    )
+    msg = SimpleNamespace(
+        raw_text="""Отравленный нож
+🔵 Редкость: необычный | ⚔️ Тип: Оружие
+💠 Ранг: E | 📈 Требуемый уровень: 1+
+🟢 Статус: Доступен
+
+📊 Бонусы характеристик:
+Сила +1 | Ловкость +2
+
+⚒ Заточка: +0 | Мощность: 6 → 6 (+0%)
+⚙️ Прочность: 100 / 100
+💰 Продажа Системе: 80g""",
+        buttons=[[button]],
+    )
+
+    card = parse_item_card(msg)
+
+    assert card.name == "Отравленный нож"
+    assert card.rarity == "необычный"
+    assert card.item_type == "Оружие"
+    assert card.rank == "E"
+    assert card.equipped is False
+    assert card.item_id == "9aef014b-5536-45ef-80a6-1fa3705c7560"
+    assert card.stats.bonuses == {"Сила": 1, "Ловкость": 2}
+    assert card.stats.power_before == 6
+    assert card.stats.power_after == 6
+    assert card.stats.durability_current == 100
+    assert card.stats.durability_max == 100
+    assert card.stats.sell_value == 80
+    assert card.actions == ("Экипировать",)
 
 
 def test_inventory_and_card_screen_detection():
@@ -105,6 +137,7 @@ HOME_TEXT = """🎒 Инвентарь Системы
 def test_inventory_home_and_category_list_are_distinct():
     home = SimpleNamespace(raw_text=HOME_TEXT)
     listing = SimpleNamespace(raw_text=LIST_TEXT)
+
     assert is_inventory_home(home)
     assert not is_inventory_list(home)
     assert is_inventory_list(listing)
@@ -116,7 +149,9 @@ def test_equip_uses_live_button_and_verifies_updated_card():
     original = make_card("Отравленный нож", item_id, False)
     updated = make_card("Отравленный нож", item_id, True)
     chat = FakeChat(updated)
+
     result = asyncio.run(InventoryManager(chat).set_equipped(original, True))
+
     assert result is updated
     assert chat.clicked == [(original, "Экипировать")]
 
@@ -126,7 +161,9 @@ def test_unequip_uses_live_button_and_verifies_updated_card():
     original = make_card("Отравленный нож", item_id, True)
     updated = make_card("Отравленный нож", item_id, False)
     chat = FakeChat(updated)
+
     result = asyncio.run(InventoryManager(chat).set_equipped(original, False))
+
     assert result is updated
     assert chat.clicked == [(original, "👕 Снять")]
 
@@ -138,6 +175,8 @@ def test_equip_rejects_card_without_item_id():
         buttons=[],
     )
     chat = FakeChat(card)
+
     with pytest.raises(InventoryError, match="ID предмета"):
         asyncio.run(InventoryManager(chat).set_equipped(card, True))
+
     assert chat.clicked == []
