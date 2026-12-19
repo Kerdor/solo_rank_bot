@@ -58,4 +58,4 @@ class MessageCapture:
         entry = serialize_message(msg, self.path.stem, event_type)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.path.open("a", encoding="utf-8") as file:
-            file.write(json.dumps(entry, ensure_ascii=False) + "\\n")
+            file.write(json.dumps(entry, ensure_ascii=False) + "\n")
