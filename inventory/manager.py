@@ -24,6 +24,14 @@ class InventoryManager:
     def __init__(self, chat):
         self.chat = chat
 
+    async def open(self):
+        """Отправляет игровую команду /inventory и возвращает актуальный список."""
+        await self.chat.send("/inventory")
+        result = await self.chat.wait(is_inventory_list)
+        if result is None:
+            raise InventoryError("Игра не открыла инвентарь после команды /inventory")
+        return result
+
     async def select_category(self, inventory_message, category: InventoryCategory | str):
         labels = category_button_labels(category)
         clicked = False
