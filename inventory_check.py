@@ -1,7 +1,7 @@
 """Безопасная ручная проверка чтения инвентаря на одном аккаунте.
 
 Запускать отдельно от main.py: скрипт не запускает данжи и не меняет предметы.
-Он открывает инвентарь, выбирает оружие и открывает первую карточку.
+Он открывает инвентарь, выбирает оружие и проверяет карточку Ржавого кинжала (Ур. 1+).
 """
 
 import asyncio
@@ -14,25 +14,42 @@ from telegram.chat import GameChat
 
 
 async def print_keyboard_debug(client, message):
-    """Обновляет клавиатуру и печатает данные callback-кнопок без их нажатия."""
-    fresh = await client.get_messages(BOT_USERNAME, ids=message.id)
-    if fresh:
-        message = fresh
-
-    try:
-        await message.get_buttons()
-    except Exception as exc:
-        print(f"Не удалось загрузить кнопки через get_buttons(): {type(exc).__name__}: {exc}")
-
-    markup = getattr(message, "reply_markup", None)
-    buttons = getattr(message, "buttons", None) or []
+    """Несколько раз перечитывает карточку и ищет callback-клавиатуру, ничего не нажимая."""
+    attempts = 5
+    delay = 1.5
+    latest = message
 
     print("\n=== ДИАГНОСТИКА КЛАВИАТУРЫ ===")
-    print(f"ID сообщения: {message.id}")
-    print(f"Тип reply_markup: {type(markup).__name__ if markup else 'None'}")
-    print(f"Количество рядов кнопок: {len(buttons)}")
+    for attempt in range(1, attempts + 1):
+        fresh = await client.get_messages(BOT_USERNAME, ids=message.id)
+        if fresh:
+            latest = fresh
 
-    for row_index, row in enumerate(buttons, start=1):
+        try:
+            await latest.get_buttons()
+        except Exception as exc:
+            print(
+                f"Попытка {attempt}/{attempts}: get_buttons() — "
+                f"{type(exc).__name__}: {exc}"
+            )
+
+        markup = getattr(latest, "reply_markup", None)
+        buttons = getattr(latest, "buttons", None) or []
+        row_count = len(buttons)
+        print(
+            f"Попытка {attempt}/{attempts}: message_id={latest.id}, "
+            f"reply_markup={type(markup).__name__ if markup else 'None'}, "
+            f"рядов кнопок={row_count}"
+        )
+
+        if row_count:
+            break
+        if attempt < attempts:
+            await asyncio.sleep(delay)
+
+    print(f"Дата сообщения: {latest.date}")
+    print(f"Дата редактирования: {latest.edit_date}")
+    for row_index, row in enumerate(getattr(latest, "buttons", None) or [], start=1):
         print(f"Ряд {row_index}:")
         for button_index, button in enumerate(row, start=1):
             raw_button = getattr(button, "button", button)
@@ -45,8 +62,10 @@ async def print_keyboard_debug(client, message):
                 f"data_hex={data.hex() if isinstance(data, bytes) else None}"
             )
 
-    return message
+    if not (getattr(latest, "buttons", None) or []):
+        print(f"Клавиатура не появилась после {attempts} попыток.")
 
+    return latest
 
 async def run_check():
     if not ACCOUNTS:
@@ -81,9 +100,18 @@ async def run_check():
             print("Проверка завершена: категория оружия пуста, карточку открыть нельзя.")
             return
 
-        first = page.items[0]
-        print(f"3/3 Открываю предмет №{first.index}: {first.name}...")
-        card_message = await chat.inventory.open_item(message, first.index)
+        target = next(
+            (item for item in page.items if "ржавый кинжал" in item.name.casefold()),
+            None,
+        )
+        if target is None:
+            print("Ржавый кинжал не найден. Доступные предметы:")
+            for item in page.items:
+                print(f"  №{item.index}: {item.name}")
+            return
+
+        print(f"3/3 Открываю Ржавый кинжал №{target.index}: {target.name}...")
+        card_message = await chat.inventory.open_item(message, target.index)
         card_message = await print_keyboard_debug(client, card_message)
         card = parse_item_card(card_message)
 
