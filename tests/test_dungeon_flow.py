@@ -175,20 +175,23 @@ def test_profile_uses_hot_springs_when_button_is_available():
         "Активный сеанс: 1 из 1\nОсталось времени: 0с",
         ["Покинуть источники", "Назад к профилю"],
     )
+    completed = Msg(
+        "Восстановление завершено. Травма полностью излечена.\n"
+        "❤️ Восстановлено HP: +34\n⚡ Восстановлено энергии: +23"
+    )
     after = Msg("Профиль охотника\nHP: 190/190", ["Инвентарь"])
     chat = FakeChat(
         on_send={"/profile": [before, after]},
         on_click={
             "Источники": [source_menu],
-            "Начать восстановление": [active],
-            "Покинуть источники": [],
+            "Начать восстановление": [[active, completed]],
         },
     )
 
     result = asyncio.run(read_profile(chat))
 
     assert "HP: 190/190" in result
-    assert chat.clicked == ["Источники", "Начать восстановление", "Покинуть источники"]
+    assert chat.clicked == ["Источники", "Начать восстановление"]
     assert chat.sent == ["/profile", "/profile"]
 
 
