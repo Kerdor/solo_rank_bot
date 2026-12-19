@@ -16,11 +16,7 @@ class InventoryError(RuntimeError):
 
 
 class InventoryManager:
-    """Управляет инвентарём через кнопки текущих Telegram-сообщений.
-
-    Менеджер не открывает инвентарь самостоятельно: команда/кнопка входа в него
-    пока не подтверждена захватом. Передавай сюда актуальное сообщение инвентаря.
-    """
+    """Управляет инвентарём через кнопки текущих Telegram-сообщений."""
 
     def __init__(self, chat):
         self.chat = chat
@@ -70,7 +66,12 @@ class InventoryManager:
         return parse_item_card(card_message)
 
     async def set_equipped(self, card_message, equipped: bool):
-        """Экипирует/снимает предмет по состоянию карточки и возвращает ответ игры."""
+        """Экипирует/снимает конкретный экземпляр и проверяет его UUID после действия.
+
+        Игра может ответить обновлённой карточкой или вернуться к списку.
+        Во втором случае повторно открываем одноимённые предметы и сверяем UUID,
+        поэтому одинаковые названия не приводят к подтверждению чужого предмета.
+        """
         card = parse_item_card(card_message)
         if card.equipped is None:
             raise InventoryError("В карточке не удалось определить состояние экипировки")
@@ -80,26 +81,61 @@ class InventoryManager:
             return card_message
 
         action = "👕 Снять" if not equipped else "Экипировать"
-        if not await self.chat.click(card_message, action):
+        if action not in card.actions:
             raise InventoryError(f"В карточке нет действия «{action}»")
+        if not await self.chat.click(card_message, action):
+            raise InventoryError(f"Не удалось нажать «{action}»")
 
-        result = await self.chat.wait(is_inventory_list)
+        result = await self.chat.wait(
+            lambda msg: is_item_card(msg) or is_inventory_list(msg),
+            after_id=card_message.id,
+            allow_edit_id=card_message.id,
+            previous_text=card_message.raw_text or "",
+        )
         if result is None:
-            raise InventoryError("После изменения экипировки игра не вернула список")
+            raise InventoryError("После изменения экипировки игра не подтвердила результат")
+
+        if is_item_card(result):
+            updated = parse_item_card(result)
+            if updated.item_id != card.item_id or updated.equipped is not equipped:
+                raise InventoryError(
+                    f"Игра не подтвердила экипировку предмета «{card.name}»"
+                )
+            return result
+
         page = parse_inventory_page(result.raw_text or "")
         candidates = [item for item in page.items if item.name == card.name]
-        # В списке нет UUID, поэтому для снятия проверяем, что среди предметов
-        # с тем же названием больше не осталось экипированного экземпляра.
-        verified = (
-            any(item.equipped for item in candidates)
-            if equipped
-            else bool(candidates) and not any(item.equipped for item in candidates)
-        )
-        if not verified:
+        if not candidates:
             raise InventoryError(
-                f"Игра не подтвердила изменение экипировки предмета «{card.name}»"
+                f"После действия предмет «{card.name}» не найден в списке"
             )
-        return result
+
+        # В списке нет UUID. Открываем одноимённые экземпляры и ищем именно
+        # тот, чья callback-кнопка содержит ID исходной карточки.
+        for candidate in candidates:
+            candidate_card = await self.open_item(result, candidate.index)
+            verified = parse_item_card(candidate_card)
+            if verified.item_id == card.item_id:
+                if verified.equipped is not equipped:
+                    raise InventoryError(
+                        f"Предмет «{card.name}» найден, но состояние экипировки не изменилось"
+                    )
+                return candidate_card
+
+            if not await self.chat.click(candidate_card, "🔙 Назад"):
+                raise InventoryError("Не удалось вернуться к списку предметов для проверки")
+            result = await self.chat.wait(
+                is_inventory_list,
+                after_id=candidate_card.id,
+                allow_edit_id=candidate_card.id,
+                previous_text=candidate_card.raw_text or "",
+            )
+            if result is None:
+                raise InventoryError("Не удалось вернуться к списку предметов")
+
+        raise InventoryError(
+            f"Не удалось найти исходный экземпляр «{card.name}» по его ID после действия"
+        )
 
     async def execute_action(self, card_message, action: str, expected=None):
         """Выполняет доступное действие по точной подписи кнопки карточки."""
