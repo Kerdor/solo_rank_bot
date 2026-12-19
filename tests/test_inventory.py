@@ -1,7 +1,11 @@
 """Тесты парсера универсального инвентаря."""
 
+import asyncio
 from types import SimpleNamespace
 
+import pytest
+
+from inventory.manager import InventoryError, InventoryManager
 from inventory.models import InventoryCategory
 from inventory.parser import (
     category_button_labels,
@@ -19,6 +23,31 @@ LIST_TEXT = """🎒 Инвентарь Системы
 1. 🟢 [E] ⚔️ Отравленный нож | GS 6 [Ур. 1+]
 2. 🟢 [E] ⚔️ Отравленный нож | экипировано | GS 6 [Ур. 1+]
 3. ⚪ [E] ⚔️ Ржавый кинжал | GS 2 [Ур. 1+]"""
+
+
+def make_card(name, item_id, equipped):
+    status = "Экипировано" if equipped else "Доступен"
+    action = "👕 Снять" if equipped else "Экипировать"
+    callback = f"inv:{'u' if equipped else 'e'}:7dac31419363:{item_id}::".encode()
+    button = SimpleNamespace(text=action, button=SimpleNamespace(data=callback))
+    return SimpleNamespace(
+        id=100,
+        raw_text=f"{name}\nТип: Оружие\nСтатус: {status}",
+        buttons=[[button]],
+    )
+
+
+class FakeChat:
+    def __init__(self, response):
+        self.response = response
+        self.clicked = []
+
+    async def click(self, message, label):
+        self.clicked.append((message, label))
+        return True
+
+    async def wait(self, pred=None, **kwargs):
+        return self.response if pred is None or pred(self.response) else None
 
 
 def test_parse_inventory_page_keeps_duplicate_items_separate():
@@ -113,3 +142,41 @@ def test_inventory_home_and_category_list_are_distinct():
     assert not is_inventory_list(home)
     assert is_inventory_list(listing)
     assert not is_inventory_home(listing)
+
+
+def test_equip_uses_live_button_and_verifies_updated_card():
+    item_id = "9aef014b-5536-45ef-80a6-1fa3705c7560"
+    original = make_card("Отравленный нож", item_id, False)
+    updated = make_card("Отравленный нож", item_id, True)
+    chat = FakeChat(updated)
+
+    result = asyncio.run(InventoryManager(chat).set_equipped(original, True))
+
+    assert result is updated
+    assert chat.clicked == [(original, "Экипировать")]
+
+
+def test_unequip_uses_live_button_and_verifies_updated_card():
+    item_id = "9aef014b-5536-45ef-80a6-1fa3705c7560"
+    original = make_card("Отравленный нож", item_id, True)
+    updated = make_card("Отравленный нож", item_id, False)
+    chat = FakeChat(updated)
+
+    result = asyncio.run(InventoryManager(chat).set_equipped(original, False))
+
+    assert result is updated
+    assert chat.clicked == [(original, "👕 Снять")]
+
+
+def test_equip_rejects_card_without_item_id():
+    card = SimpleNamespace(
+        id=100,
+        raw_text="Отравленный нож\nТип: Оружие\nСтатус: Доступен",
+        buttons=[],
+    )
+    chat = FakeChat(card)
+
+    with pytest.raises(InventoryError, match="ID предмета"):
+        asyncio.run(InventoryManager(chat).set_equipped(card, True))
+
+    assert chat.clicked == []
