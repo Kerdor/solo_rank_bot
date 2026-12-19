@@ -27,7 +27,7 @@ async def print_keyboard_debug(client, message):
     markup = getattr(message, "reply_markup", None)
     buttons = getattr(message, "buttons", None) or []
 
-    print("\\n=== ДИАГНОСТИКА КЛАВИАТУРЫ ===")
+    print("\n=== ДИАГНОСТИКА КЛАВИАТУРЫ ===")
     print(f"ID сообщения: {message.id}")
     print(f"Тип reply_markup: {type(markup).__name__ if markup else 'None'}")
     print(f"Количество рядов кнопок: {len(buttons)}")
@@ -87,7 +87,7 @@ async def run_check():
         card_message = await print_keyboard_debug(client, card_message)
         card = parse_item_card(card_message)
 
-        print("\\n=== РЕЗУЛЬТАТ ===")
+        print("\n=== РЕЗУЛЬТАТ ===")
         print(f"Название: {card.name}")
         print(f"Тип: {card.item_type}")
         print(f"Редкость: {card.rarity}")
@@ -98,7 +98,7 @@ async def run_check():
         print(f"Бонусы: {card.stats.bonuses}")
         print(f"Мощность: {card.stats.power_before} -> {card.stats.power_after}")
         print(f"Прочность: {card.stats.durability_current}/{card.stats.durability_max}")
-        print("\\nПроверка чтения завершена. Экипировка, продажа и улучшение не выполнялись.")
+        print("\nПроверка чтения завершена. Экипировка, продажа и улучшение не выполнялись.")
     finally:
         await client.disconnect()
 
