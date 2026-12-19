@@ -30,7 +30,7 @@ async def _command(chat, cmd: str, timeout: float = 20) -> str:
 
 def _duration_seconds(text: str):
     """Читает длительность вида «3м 52с»."""
-    match = re.search(r"(?:(\d+)\s*м)?\s*(?:(\d+)\s*с)?", text or "")
+    match = re.search(r"(?:(\d+)\s*м)?\s*(\d+)\s*с", text or "")
     if not match or not any(match.groups()):
         return None
     return int(match[1] or 0) * 60 + int(match[2] or 0)
