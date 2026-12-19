@@ -26,7 +26,10 @@ class ResourceLedgerTests(unittest.TestCase):
         self.ledger.set_status(trade["id"], "sent")
         self.ledger.set_status(trade["id"], "accepting")
         self.ledger.set_status(trade["id"], "completed")
-        self.assertEqual(self.ledger.available("donor", "Кожа"), 10)
+        # До обновления снимка старый остаток не должен снова стать доступным.
+        self.assertEqual(self.ledger.available("donor", "Кожа"), 4)
+        self.ledger.update_inventory("donor", {"Кожа": 4})
+        self.assertEqual(self.ledger.available("donor", "Кожа"), 4)
 
     def test_cannot_reserve_same_items_twice(self):
         self.ledger.update_inventory("donor", {"Зелье": 5})
