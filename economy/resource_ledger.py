@@ -90,9 +90,11 @@ class ResourceLedger:
                 raise ValueError(f"Некорректное количество предмета {item!r}")
             if quantity:
                 normalized[item] = quantity
+        previous = self.data["inventories"].get(account, {})
         self.data["inventories"][account] = {
             "items": normalized,
             "observed_at": observed_at or _now(),
+            "revision": previous.get("revision", 0) + 1,
         }
         self._save()
 
@@ -104,13 +106,21 @@ class ResourceLedger:
         return sorted(self.data["inventories"])
 
     def _reserved(self, account, item):
-        return sum(
-            transfer["quantity"]
-            for transfer in self.data["transfers"]
-            if transfer["donor"] == account
-            and transfer["item"] == item
-            and transfer["status"] in ACTIVE_STATUSES
-        )
+        inventory = self.data["inventories"].get(account, {})
+        revision = inventory.get("revision", 0)
+        reserved = 0
+        for transfer in self.data["transfers"]:
+            if transfer["donor"] != account or transfer["item"] != item:
+                continue
+            if transfer["status"] in ACTIVE_STATUSES:
+                reserved += transfer["quantity"]
+            elif (
+                transfer["status"] == "completed"
+                and revision <= transfer.get("donor_revision_at_completion", revision)
+            ):
+                # Сделка завершена, но снимок инвентаря донора ещё старый.
+                reserved += transfer["quantity"]
+        return reserved
 
     def available(self, account, item):
         """Количество, не занятое активными сделками."""
@@ -213,6 +223,9 @@ class ResourceLedger:
         transfer["status"] = status
         transfer["updated_at"] = _now()
         transfer["error"] = error
+        if status == "completed":
+            inventory = self.data["inventories"].get(transfer["donor"], {})
+            transfer["donor_revision_at_completion"] = inventory.get("revision", 0)
         self._save()
         return dict(transfer)
 
