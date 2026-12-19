@@ -13,6 +13,41 @@ from inventory.parser import parse_inventory_page, parse_item_card
 from telegram.chat import GameChat
 
 
+async def print_keyboard_debug(client, message):
+    """Обновляет клавиатуру и печатает данные callback-кнопок без их нажатия."""
+    fresh = await client.get_messages(BOT_USERNAME, ids=message.id)
+    if fresh:
+        message = fresh
+
+    try:
+        await message.get_buttons()
+    except Exception as exc:
+        print(f"Не удалось загрузить кнопки через get_buttons(): {type(exc).__name__}: {exc}")
+
+    markup = getattr(message, "reply_markup", None)
+    buttons = getattr(message, "buttons", None) or []
+
+    print("\\n=== ДИАГНОСТИКА КЛАВИАТУРЫ ===")
+    print(f"ID сообщения: {message.id}")
+    print(f"Тип reply_markup: {type(markup).__name__ if markup else 'None'}")
+    print(f"Количество рядов кнопок: {len(buttons)}")
+
+    for row_index, row in enumerate(buttons, start=1):
+        print(f"Ряд {row_index}:")
+        for button_index, button in enumerate(row, start=1):
+            raw_button = getattr(button, "button", button)
+            data = getattr(raw_button, "data", None)
+            print(
+                f"  [{row_index}.{button_index}] "
+                f"text={getattr(button, 'text', None)!r}; "
+                f"button_type={type(raw_button).__name__}; "
+                f"data={data!r}; "
+                f"data_hex={data.hex() if isinstance(data, bytes) else None}"
+            )
+
+    return message
+
+
 async def run_check():
     if not ACCOUNTS:
         raise SystemExit("В .env не настроен ни один аккаунт (SESSION_NAME_1).")
@@ -49,9 +84,10 @@ async def run_check():
         first = page.items[0]
         print(f"3/3 Открываю предмет №{first.index}: {first.name}...")
         card_message = await chat.inventory.open_item(message, first.index)
+        card_message = await print_keyboard_debug(client, card_message)
         card = parse_item_card(card_message)
 
-        print("\n=== РЕЗУЛЬТАТ ===")
+        print("\\n=== РЕЗУЛЬТАТ ===")
         print(f"Название: {card.name}")
         print(f"Тип: {card.item_type}")
         print(f"Редкость: {card.rarity}")
@@ -62,7 +98,7 @@ async def run_check():
         print(f"Бонусы: {card.stats.bonuses}")
         print(f"Мощность: {card.stats.power_before} -> {card.stats.power_after}")
         print(f"Прочность: {card.stats.durability_current}/{card.stats.durability_max}")
-        print("\nПроверка чтения завершена. Экипировка, продажа и улучшение не выполнялись.")
+        print("\\nПроверка чтения завершена. Экипировка, продажа и улучшение не выполнялись.")
     finally:
         await client.disconnect()
 
