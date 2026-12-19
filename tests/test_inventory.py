@@ -189,7 +189,7 @@ def make_pn_card(name, equipped):
     button = SimpleNamespace(text=action, button=SimpleNamespace(data=callback))
     return SimpleNamespace(
         id=200,
-        raw_text=f"{name}\\nТип: Оружие\\nСтатус: {status}",
+        raw_text=f"{name}\nТип: Оружие\nСтатус: {status}",
         buttons=[[button]],
     )
 
