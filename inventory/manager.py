@@ -3,6 +3,7 @@
 from inventory.models import InventoryCategory
 from inventory.parser import (
     category_button_labels,
+    is_inventory_home,
     is_inventory_list,
     is_item_card,
     parse_inventory_page,
@@ -25,11 +26,11 @@ class InventoryManager:
         self.chat = chat
 
     async def open(self):
-        """Отправляет игровую команду /inventory и возвращает актуальный список."""
+        """Открывает главный экран инвентаря; категорию выбирает отдельный метод."""
         await self.chat.send("/inventory")
-        result = await self.chat.wait(is_inventory_list)
+        result = await self.chat.wait(is_inventory_home)
         if result is None:
-            raise InventoryError("Игра не открыла инвентарь после команды /inventory")
+            raise InventoryError("Игра не открыла главный экран инвентаря после /inventory")
         return result
 
     async def select_category(self, inventory_message, category: InventoryCategory | str):

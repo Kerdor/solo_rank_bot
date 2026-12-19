@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from inventory.models import InventoryCategory
 from inventory.parser import (
     category_button_labels,
+    is_inventory_home,
     is_inventory_list,
     is_item_card,
     parse_inventory_page,
@@ -87,3 +88,28 @@ def test_inventory_and_card_screen_detection():
     assert is_inventory_list(listing)
     assert not is_item_card(listing)
     assert is_item_card(card)
+
+
+HOME_TEXT = """🎒 Инвентарь Системы
+➖➖➖➖➖➖➖➖➖➖
+📊 Сводка хранилища:
+⚔️ Оружие: 1 | 🛡 Броня: 1
+💍 Акс.: 0 | 🧪 Расходники: 2
+🧩 Материалы: 6 | ✅ Экипировано: 1
+⭐ Избранное: 0
+
+🆕 Последние поступления:
+1. 🟢 [E] Ядовитая железа x2 [Ур. 1+]
+2. 🔵 [E] Большой энергетический кристалл x2 [Ур. 1+]
+3. 🟣 [E] 🛡 Оплот Голема | GS 20 [Ур. 5+]
+💡 Выберите категорию ниже для управления предметами."""
+
+
+def test_inventory_home_and_category_list_are_distinct():
+    home = SimpleNamespace(raw_text=HOME_TEXT)
+    listing = SimpleNamespace(raw_text=LIST_TEXT)
+
+    assert is_inventory_home(home)
+    assert not is_inventory_list(home)
+    assert is_inventory_list(listing)
+    assert not is_inventory_home(listing)

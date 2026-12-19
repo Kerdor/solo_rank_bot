@@ -166,7 +166,14 @@ def parse_item_card(msg) -> ItemCard:
     )
 
 
+def is_inventory_home(msg) -> bool:
+    """Главный экран инвентаря: сводка хранилища и кнопки категорий."""
+    text = getattr(msg, "raw_text", None) or ""
+    return "Инвентарь Системы" in text and "Сводка хранилища:" in text
+
+
 def is_inventory_list(msg) -> bool:
+    """Список предметов внутри выбранной категории."""
     text = getattr(msg, "raw_text", None) or ""
     return "Инвентарь Системы" in text and "Всего предметов:" in text
 
