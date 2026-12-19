@@ -15,6 +15,7 @@ from parsers.messages import DAILY_NOTICE_MARKER, classify
 from parsers.text import norm
 from telegram.buttons import button_texts, find_button
 from telegram.capture import MessageCapture
+from inventory.manager import InventoryManager
 
 
 class _TaggedLogger(logging.LoggerAdapter):
@@ -30,6 +31,7 @@ class GameChat:
         self.allow_exhausted = allow_exhausted
         self.dungeon_db = dungeon_db
         self.capture = MessageCapture(name)
+        self.inventory = InventoryManager(self)
         self.log = _TaggedLogger(base_log, {"name": name})
         self.inbox: asyncio.Queue = asyncio.Queue()
         self.daily_requested = asyncio.Event()
