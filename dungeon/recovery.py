@@ -71,21 +71,17 @@ async def _recover_in_hot_springs(chat, profile_msg) -> bool:
         chat.log.warning("не смог определить длительность сеанса горячих источников")
         return False
 
-    chat.log.info("сеанс горячих источников: жду %s сек", remaining)
-    await asyncio.sleep(remaining + 2)
-
-    # После ожидания берём актуальную версию карточки: таймер мог обновить её.
-    if hasattr(chat, "client"):
-        try:
-            active = await chat.client.get_messages(chat.bot, ids=active.id) or active
-        except Exception:
-            pass
-
-    if not await chat.click(active, "Покинуть источники"):
-        chat.log.warning("сеанс завершён, но не удалось нажать «Покинуть источники»")
+    chat.log.info("сеанс горячих источников: ожидаю автоматическое завершение (до %s сек)", remaining)
+    completed = await chat.wait(
+        lambda m: "восстановление завершено" in norm(m.raw_text or ""),
+        remaining + 60,
+    )
+    if completed is None:
+        chat.log.warning("не получил сообщение об автоматическом завершении лечения")
         return False
 
-    chat.log.info("восстановление в горячих источниках завершено")
+    chat.log.info("горячие источники завершили лечение автоматически: %s",
+                  norm(completed.raw_text)[:160])
     return True
 
 
