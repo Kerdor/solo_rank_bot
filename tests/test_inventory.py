@@ -212,12 +212,38 @@ def test_pn_unequip_verifies_same_edited_card_without_comparing_tokens():
     assert chat.clicked == [(original, "👕 Снять")]
 
 
-def test_pn_equip_fails_closed_if_game_returns_inventory_list():
-    original = make_pn_card("Ржавый кинжал", False)
+def test_pn_unequip_is_confirmed_by_updated_inventory_list():
+    original = make_pn_card("Ржавый кинжал", True)
     listing = SimpleNamespace(raw_text=LIST_TEXT, id=201)
     chat = FakeChat(listing)
 
-    with pytest.raises(InventoryError, match="не обновила исходную карточку"):
-        asyncio.run(InventoryManager(chat).set_equipped(original, True))
+    result = asyncio.run(InventoryManager(chat).set_equipped(original, False))
 
+    assert result is listing
+    assert chat.clicked == [(original, "👕 Снять")]
+
+
+def test_pn_equip_is_confirmed_by_equipped_marker_in_updated_list():
+    original = make_pn_card("Ржавый кинжал", False)
+    equipped_text = LIST_TEXT.replace(
+        "Ржавый кинжал | GS 2",
+        "Ржавый кинжал | экипировано | GS 2",
+    )
+    listing = SimpleNamespace(raw_text=equipped_text, id=201)
+    chat = FakeChat(listing)
+
+    result = asyncio.run(InventoryManager(chat).set_equipped(original, True))
+
+    assert result is listing
     assert chat.clicked == [(original, "Экипировать")]
+
+
+def test_pn_list_verification_rejects_duplicate_item_names():
+    original = make_pn_card("Отравленный нож", True)
+    listing = SimpleNamespace(raw_text=LIST_TEXT, id=201)
+    chat = FakeChat(listing)
+
+    with pytest.raises(InventoryError, match="нельзя однозначно"):
+        asyncio.run(InventoryManager(chat).set_equipped(original, False))
+
+    assert chat.clicked == [(original, "👕 Снять")]
