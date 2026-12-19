@@ -59,7 +59,6 @@ def parse_inventory_page(text: str) -> InventoryPage:
         if not match:
             continue
         index, raw_label = int(match.group(1)), match.group(2)
-        # Строки с кнопками/служебной информацией не считаем предметами.
         name = _clean_item_name(raw_label)
         if not name:
             continue
@@ -94,12 +93,7 @@ def _button_data(button) -> bytes | None:
 
 
 def _item_id_from_buttons(msg) -> str | None:
-    """Извлекает идентификатор старого inv: или маркер новой pn-кнопки.
-
-    Значение pn: — одноразовый токен конкретной кнопки, а не ID предмета.
-    Оно используется только для распознавания формата; подтверждение такого
-    действия выполняется по изменению исходной карточки.
-    """
+    """Извлекает ID старого inv: или маркер нового pn callback."""
     buttons = [
         button
         for row in (getattr(msg, "buttons", None) or [])
@@ -123,8 +117,26 @@ def _item_id_from_buttons(msg) -> str | None:
     return None
 
 
+def _parse_bonuses(text: str) -> dict[str, int]:
+    """Бонусы в карточке игры могут находиться на строке после заголовка."""
+    lines = text.splitlines()
+    for index, line in enumerate(lines):
+        if "Бонусы характеристик:" not in line:
+            continue
+        section = [line.split("Бонусы характеристик:", 1)[1]]
+        for following in lines[index + 1:]:
+            if not following.strip():
+                break
+            section.append(following)
+        return {
+            stat.strip(): int(value)
+            for stat, value in _BONUS.findall(" ".join(section))
+        }
+    return {}
+
+
 def parse_item_card(msg) -> ItemCard:
-    """Разбирает карточку предмета и извлекает UUID из живой callback-кнопки."""
+    """Разбирает карточку предмета и извлекает callback-идентификатор."""
     text = getattr(msg, "raw_text", None) or ""
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     name = lines[0] if lines else ""
@@ -135,21 +147,9 @@ def parse_item_card(msg) -> ItemCard:
     level_match = re.search(r"Требуемый уровень:\s*([^|\n]+)", text, re.IGNORECASE)
     status_match = re.search(r"Статус:\s*([^\n]+)", text, re.IGNORECASE)
 
-    bonuses = {}
-    bonus_section = re.search(
-        r"Бонусы характеристик:\s*([^\n]+)", text, re.IGNORECASE
-    )
-    if bonus_section:
-        for stat, value in _BONUS.findall(bonus_section.group(1)):
-            bonuses[stat.strip()] = int(value)
-
     enhancement_match = re.search(r"Заточка:\s*([+-]?\d+)", text, re.IGNORECASE)
-    power_match = re.search(
-        r"Мощность:\s*(\d+)\s*→\s*(\d+)", text, re.IGNORECASE
-    )
-    durability_match = re.search(
-        r"Прочность:\s*(\d+)\s*/\s*(\d+)", text, re.IGNORECASE
-    )
+    power_match = re.search(r"Мощность:\s*(\d+)\s*→\s*(\d+)", text, re.IGNORECASE)
+    durability_match = re.search(r"Прочность:\s*(\d+)\s*/\s*(\d+)", text, re.IGNORECASE)
     sell_match = re.search(r"Продажа Системе:\s*(\d+)\s*g", text, re.IGNORECASE)
 
     actions = []
@@ -170,7 +170,7 @@ def parse_item_card(msg) -> ItemCard:
         item_id=_item_id_from_buttons(msg),
         actions=tuple(actions),
         stats=ItemStats(
-            bonuses=bonuses,
+            bonuses=_parse_bonuses(text),
             enhancement=int(enhancement_match.group(1)) if enhancement_match else None,
             power_before=int(power_match.group(1)) if power_match else None,
             power_after=int(power_match.group(2)) if power_match else None,
