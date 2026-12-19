@@ -4,7 +4,7 @@ from telegram.capture import MessageCapture, serialize_message
 
 
 class FakeRawButton:
-    data = b"callback\\x00data"
+    data = b"callback\x00data"
     url = None
 
 
@@ -26,7 +26,7 @@ def test_serialize_message_keeps_button_text_and_callback_data():
     button = result["button_rows"][0][0]
     assert result["text"] == "Выберите врата"
     assert button["text"] == "Войти"
-    assert button["data"]["hex"] == b"callback\\x00data".hex()
+    assert button["data"]["hex"] == b"callback\x00data".hex()
 
 
 def test_capture_appends_jsonl(tmp_path):
