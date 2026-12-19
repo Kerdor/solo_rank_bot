@@ -1,8 +1,8 @@
 """Прохождение /daily с самообучением.
 
-Меню → испытание → сцены → результат. Кнопку выбираем по выученному, по готовым правилам
-(trials.py) или пробуем ещё не проверенные. Верно или нет — по счётчику «Верно: N · ошибок: M»
-в следующем сообщении. Провал (≥50% ошибок) → назад в меню и заново, уже с учётом выученного.
+Меню → испытание → сцены → результат. Ответ выбирается только по накопленной базе JSON
+или пробуется среди ещё не проверенных вариантов. Результат определяется по счётчику
+«Верно: N · ошибок: M» в следующем сообщении.
 """
 
 import datetime
@@ -11,7 +11,6 @@ from pathlib import Path
 
 from config import RESPONSE_TIMEOUT
 from daily.knowledge import KNOWLEDGE, answer_options, scene_key
-from daily.trials import pick_answer
 from parsers.text import norm
 from telegram.buttons import button_texts, find_button
 
@@ -153,11 +152,10 @@ async def run_daily(chat) -> bool:
         if STEP_RE.search(n):
             key = scene_key(text)
             options = answer_options(button_texts(msg))
-            manual = pick_answer(text)
             if options:
-                answer, why = KNOWLEDGE.choose(key, options, manual)
+                answer, why = KNOWLEDGE.choose(key, options)
             else:
-                answer, why = manual, "правило"
+                answer, why = None, "нет вариантов"
             if answer is None:
                 chat.log.error("daily: не из чего выбирать:\n%s", text)
                 await _record_unknown(chat, msg)
