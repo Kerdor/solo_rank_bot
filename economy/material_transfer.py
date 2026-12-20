@@ -353,7 +353,7 @@ class MaterialTransferService:
 
 
 async def hourly_material_transfer_scheduler(chats: dict[str, object]) -> None:
-    """Стартовая передача сразу после проверки данжей, затем повтор раз в час."""
+    """Параллельная передача от всех доноров с единым обработчиком входящих подарков."""
     test_mode = (
         os.getenv("MATERIAL_TRANSFER_TEST_MODE", "").strip().lower()
         in {"1", "true", "yes", "on"}
@@ -375,7 +375,6 @@ async def hourly_material_transfer_scheduler(chats: dict[str, object]) -> None:
     service = MaterialTransferService(chats)
     loop = asyncio.get_running_loop()
     next_run = loop.time()
-    startup = True
 
     async def pause_and_lock(chat):
         chat.trade_requested.set()
@@ -392,58 +391,39 @@ async def hourly_material_transfer_scheduler(chats: dict[str, object]) -> None:
         chat.activity_lock.release()
 
     while True:
-        # Первый запуск не откладываем: сразу блокируем аккаунты и начинаем торговлю.
         if next_run > loop.time():
             await asyncio.sleep(next_run - loop.time())
-        locked_donors = []
-        primary_locked = False
 
+        locked = []
+        accept_task = None
         try:
+            # Сначала останавливаем получателя, затем обоих доноров.
             await pause_and_lock(primary)
-            primary_locked = True
-
-            if startup:
-                # На старте блокируем всех доноров, чтобы они не начали данжи
-                # между последовательными передачами.
-                for donor_name in donor_names:
-                    donor = chats[donor_name]
-                    await pause_and_lock(donor)
-                    locked_donors.append(donor)
-
+            locked.append(primary)
             for donor_name in donor_names:
                 donor = chats[donor_name]
-                if not startup:
-                    log.info(
-                        "ожидаю завершения текущего цикла %s перед передачей на %s",
-                        donor_name, PRIMARY_ACCOUNT,
-                    )
-                    await pause_and_lock(donor)
-                    locked_donors.append(donor)
+                await pause_and_lock(donor)
+                locked.append(donor)
 
-                if test_mode:
-                    log.warning("ТЕСТОВЫЙ РЕЖИМ: передаю один материал с anya")
-                    await service.run_once(max_items=1, donor_names=(donor_name,))
-                else:
-                    log.info(
-                        "начинаю передачу материалов: %s → %s",
-                        donor_name, PRIMARY_ACCOUNT,
-                    )
-                    await service.run_once(donor_names=(donor_name,))
-
-                if not startup:
-                    unlock_and_resume(donor)
-                    locked_donors.remove(donor)
-
-                if test_mode:
-                    break
+            accept_task = asyncio.create_task(service.accept_incoming_gifts())
+            if test_mode:
+                log.warning("ТЕСТОВЫЙ РЕЖИМ: передаю один материал с anya")
+                await service.run_once(max_items=1, donor_names=donor_names)
+            else:
+                log.info(
+                    "начинаю параллельную передачу материалов: %s → %s",
+                    " и ".join(donor_names), PRIMARY_ACCOUNT,
+                )
+                await service.run_once(donor_names=donor_names)
 
         except Exception:
             log.exception("автоматическая передача материалов остановлена")
         finally:
-            for donor in reversed(locked_donors):
-                unlock_and_resume(donor)
-            if primary_locked:
-                unlock_and_resume(primary)
+            if accept_task is not None:
+                accept_task.cancel()
+                await asyncio.gather(accept_task, return_exceptions=True)
+            for chat in reversed(locked):
+                unlock_and_resume(chat)
 
         if test_mode:
             log.info(
@@ -452,5 +432,4 @@ async def hourly_material_transfer_scheduler(chats: dict[str, object]) -> None:
             )
             return
 
-        startup = False
         next_run = loop.time() + TRANSFER_INTERVAL
