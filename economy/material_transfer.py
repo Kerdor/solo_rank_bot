@@ -10,7 +10,6 @@ from pathlib import Path
 from config import log
 
 from economy.accounts import PRIMARY_ACCOUNT, trade_username
-from inventory.parser import is_inventory_list, parse_inventory_page
 from telegram.buttons import find_button
 
 
@@ -61,6 +60,18 @@ def _parse_trade_material_page(text: str):
     }
 
 
+def _first_available_material(page: dict) -> dict | None:
+    """Возвращает первый материал с известным положительным количеством."""
+    for item in page["items"]:
+        if item["quantity"] is None:
+            raise MaterialTransferError(
+                f"Не удалось определить количество материала «{item['name']}»"
+            )
+        if item["quantity"] > 0:
+            return item
+    return None
+
+
 def _is_trade_material_selection(msg) -> bool:
     text = getattr(msg, "raw_text", None) or ""
     return (
@@ -102,7 +113,7 @@ def _write_state(state: dict) -> None:
 
 
 class MaterialTransferService:
-    """Передаёт по одному типу материала и принимает каждую сделку на основе."""
+    """Передаёт материалы напрямую из списка выбора предмета в /trade."""
 
     def __init__(self, chats: dict[str, object]):
         self.chats = chats
@@ -128,46 +139,21 @@ class MaterialTransferService:
         transferred = 0
         for donor_name in donors:
             donor = self.chats[donor_name]
-            donor.inventory.trade_mode = True
-            try:
-                transferred += await self._transfer_all_from(
-                    donor_name, donor,
-                    max_items=None if max_items is None else max_items - transferred,
-                )
-            finally:
-                donor.inventory.trade_mode = False
-
-    async def _materials(self, donor):
-        home = await donor.inventory.open()
-        listing = await donor.inventory.select_category(home, "materials")
-        return await donor.inventory.list_category_all(listing)
+            transferred += await self._transfer_all_from(
+                donor_name, donor,
+                max_items=None if max_items is None else max_items - transferred,
+            )
 
     async def _transfer_all_from(
         self, donor_name: str, donor, *, max_items: int | None = None
     ) -> int:
         transferred = 0
         while max_items is None or transferred < max_items:
-            entries = await self._materials(donor)
-            available = [
-                (page, item) for page, item in entries
-                if item.quantity is not None and item.quantity > 0
-            ]
-            unknown = [item.name for _, item in entries if item.quantity is None]
-            if unknown:
-                raise MaterialTransferError(
-                    f"{donor_name}: не удалось разобрать количество у материалов: "
-                    + ", ".join(unknown)
-                )
-            if not available:
+            completed = await self._transfer_one(donor_name, donor)
+            if not completed:
                 donor.log.info("передача материалов: всё свободное уже отправлено")
                 return transferred
-
-            page_number, item = available[0]
-            await self._transfer_one(
-                donor_name, donor, item.name, item.quantity
-            )
             transferred += 1
-
         return transferred
 
     async def _wait_button(self, chat, label: str, after=None):
@@ -189,13 +175,7 @@ class MaterialTransferService:
             raise MaterialTransferError(f"{chat.name}: не удалось нажать «{label}»")
         return await self._wait_button(chat, next_label, after=msg)
 
-    async def _transfer_one(
-        self, donor_name: str, donor, item_name: str, quantity: int,
-    ) -> None:
-        donor.log.info(
-            "передача материалов: готовлю %s x%s на %s",
-            item_name, quantity, PRIMARY_ACCOUNT,
-        )
+    async def _open_trade_materials(self, donor_name: str, donor):
         await donor.send(f"/trade {trade_username(PRIMARY_ACCOUNT)}")
 
         screen = await self._wait_button(donor, "Передать бесплатно")
@@ -206,7 +186,9 @@ class MaterialTransferService:
             donor, screen, "Выбрать предмет", "Мат-лы"
         )
         if not await donor.click(screen, "Мат-лы"):
-            raise MaterialTransferError(f"{donor_name}: не удалось открыть категорию «Мат-лы»")
+            raise MaterialTransferError(
+                f"{donor_name}: не удалось открыть категорию «Мат-лы»"
+            )
 
         listing = await donor.wait_trade(
             _is_trade_material_selection, timeout=TRADE_TIMEOUT,
@@ -217,27 +199,23 @@ class MaterialTransferService:
             raise MaterialTransferError(
                 f"{donor_name}: не открылся экран выбора материалов в сделке"
             )
+        return listing
 
-        current = _parse_trade_material_page(listing.raw_text or "")
-        if current is None:
-            raise MaterialTransferError(
-                f"{donor_name}: не распознана пагинация списка материалов сделки"
-            )
-        # Нумерация страниц инвентаря и меню сделки может различаться.
-        # Ищем предмет по названию во всех страницах меню сделки.
-        selected = None
+    async def _find_available_material(self, donor_name: str, donor, listing):
+        """Ищет первый доступный материал, листая именно страницы меню сделки."""
         while True:
-            selected = next(
-                (entry for entry in current["items"] if entry["name"] == item_name),
-                None,
-            )
-            if selected is not None:
-                break
-            if current["page"] >= current["pages"]:
+            current = _parse_trade_material_page(listing.raw_text or "")
+            if current is None:
                 raise MaterialTransferError(
-                    f"{donor_name}: «{item_name}» не найден ни на одной "
-                    "странице выбора материалов сделки; передача остановлена"
+                    f"{donor_name}: не распознана пагинация списка материалов сделки"
                 )
+
+            selected = _first_available_material(current)
+            if selected is not None:
+                return listing, selected
+
+            if current["page"] >= current["pages"]:
+                return None, None
 
             previous_page = current["page"]
             previous_text = listing.raw_text or ""
@@ -263,12 +241,21 @@ class MaterialTransferService:
                     f"{donor_name}: не открылась страница материалов сделки "
                     f"{previous_page + 1}"
                 )
-            current = _parse_trade_material_page(listing.raw_text or "")
-        if selected["quantity"] != quantity:
-            raise MaterialTransferError(
-                f"{donor_name}: количество «{item_name}» в сделке не совпало "
-                f"({quantity} → {selected['quantity']}); передача остановлена"
-            )
+
+    async def _transfer_one(self, donor_name: str, donor) -> bool:
+        listing = await self._open_trade_materials(donor_name, donor)
+        listing, selected = await self._find_available_material(
+            donor_name, donor, listing
+        )
+        if selected is None:
+            return False
+
+        item_name = selected["name"]
+        quantity = selected["quantity"]
+        donor.log.info(
+            "передача материалов: готовлю %s x%s на %s",
+            item_name, quantity, PRIMARY_ACCOUNT,
+        )
 
         if not await donor.click(listing, str(selected["index"])):
             raise MaterialTransferError(
@@ -301,13 +288,11 @@ class MaterialTransferService:
         except Exception:
             incoming_task.cancel()
             await asyncio.gather(incoming_task, return_exceptions=True)
-            # Результат callback неоднозначен: pending сохраняем для ручной проверки.
             raise
 
         if not sent:
             incoming_task.cancel()
             await asyncio.gather(incoming_task, return_exceptions=True)
-            # click() вернул False: callback не был нажат, предложение не отправлено.
             state = _read_state()
             state.pop("pending", None)
             _write_state(state)
@@ -359,6 +344,7 @@ class MaterialTransferService:
         }
         _write_state(state)
         donor.log.info("материал передан и принят: %s x%s", item_name, quantity)
+        return True
 
 
 async def hourly_material_transfer_scheduler(chats: dict[str, object]) -> None:
@@ -409,7 +395,6 @@ async def hourly_material_transfer_scheduler(chats: dict[str, object]) -> None:
         primary_locked = False
 
         try:
-            # Основной аккаунт остаётся на паузе между двумя обменами.
             await pause_and_lock(primary)
             primary_locked = True
 
