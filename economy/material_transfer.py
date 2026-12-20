@@ -250,15 +250,47 @@ class MaterialTransferService:
                 )
             current = _parse_trade_material_page(listing.raw_text or "")
 
-        selected = next(
-            (entry for entry in current["items"] if entry["name"] == item_name),
-            None,
-        )
-        if selected is None:
-            raise MaterialTransferError(
-                f"{donor_name}: «{item_name}» не найден на странице сделки "
-                f"{target_page}; передача остановлена"
+        # Нумерация страниц инвентаря и меню сделки может различаться.
+        # Ищем предмет по названию во всех страницах меню сделки.
+        selected = None
+        while True:
+            selected = next(
+                (entry for entry in current["items"] if entry["name"] == item_name),
+                None,
             )
+            if selected is not None:
+                break
+            if current["page"] >= current["pages"]:
+                raise MaterialTransferError(
+                    f"{donor_name}: «{item_name}» не найден ни на одной "
+                    "странице выбора материалов сделки; передача остановлена"
+                )
+
+            previous_page = current["page"]
+            previous_text = listing.raw_text or ""
+            if not await donor.click(listing, "➡️"):
+                raise MaterialTransferError(
+                    f"{donor_name}: нет кнопки следующей страницы материалов сделки"
+                )
+            listing = await donor.wait_trade(
+                lambda msg: (
+                    _is_trade_material_selection(msg)
+                    and (
+                        parsed := _parse_trade_material_page(msg.raw_text or "")
+                    ) is not None
+                    and parsed["page"] == previous_page + 1
+                ),
+                timeout=TRADE_TIMEOUT,
+                after_id=listing.id,
+                allow_edit_id=listing.id,
+                previous_text=previous_text,
+            )
+            if listing is None:
+                raise MaterialTransferError(
+                    f"{donor_name}: не открылась страница материалов сделки "
+                    f"{previous_page + 1}"
+                )
+            current = _parse_trade_material_page(listing.raw_text or "")
         if selected["quantity"] != quantity:
             raise MaterialTransferError(
                 f"{donor_name}: количество «{item_name}» в сделке не совпало "
