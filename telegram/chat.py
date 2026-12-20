@@ -88,7 +88,15 @@ class GameChat:
                     "name": name,
                     "def": info.get("def"),
                 })
-        return sorted(catalog, key=lambda item: (item["rank"], item["name"].casefold()))
+        return sorted(
+            catalog,
+            key=lambda item: (
+                item["def"] is None,
+                item["def"] if item["def"] is not None else float("inf"),
+                item["rank"],
+                item["name"].casefold(),
+            ),
+        )
 
     def _render_dungeons_menu(self):
         if self.dungeon_targets is None:
