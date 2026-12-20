@@ -77,15 +77,27 @@ def _is_recovery_completed(message) -> bool:
 
 async def _recover_in_hot_springs(chat, profile_msg) -> bool:
     """Запускает лечение в источниках, если соответствующая кнопка есть в профиле."""
-    buttons = button_texts(profile_msg)
-    chat.log.info("кнопки профиля: %s", buttons or "нет")
-    source_button = find_button(profile_msg, "Источники")
+    # Событийное сообщение иногда приходит без разобранной клавиатуры.
+    # Перечитываем его напрямую, прежде чем решать, что кнопки нет.
+    profile = profile_msg
+    if not button_texts(profile):
+        fresh = await chat.client.get_messages(chat.bot, ids=profile_msg.id)
+        if fresh:
+            profile = fresh
+            try:
+                await profile.get_buttons()
+            except Exception:
+                pass
+
+    buttons = button_texts(profile)
+    chat.log.info("кнопки профиля #%s: %s", profile.id, buttons or "нет")
+    source_button = find_button(profile, "Источники")
     if source_button is None:
         chat.log.info("кнопка «Источники» в профиле не найдена")
         return False
 
     chat.log.info("в профиле доступна кнопка «Источники» — запускаю восстановление")
-    if not await chat.click(profile_msg, source_button.text):
+    if not await chat.click(profile, source_button.text):
         chat.log.warning("не удалось нажать кнопку «Источники»")
         return False
 
