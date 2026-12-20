@@ -23,22 +23,22 @@ async def inspect_account(account: dict) -> None:
         account.get("allow_exhausted", False),
     )
     try:
-        print("\\n" + "=" * 72)
+        print("\n" + "=" * 72)
         print(f"Аккаунт: {account['name']} ({TRADE_USERNAMES[account['name']]})")
         print(f"Роль: {'ОСНОВА' if account['name'] == PRIMARY_ACCOUNT else 'донор'}")
         home = await chat.inventory.open()
         materials = await chat.inventory.select_category(home, "materials")
         page = parse_inventory_page(materials.raw_text or "")
-        print("\\n--- ТЕКСТ ЭКРАНА ---")
+        print("\n--- ТЕКСТ ЭКРАНА ---")
         print(materials.raw_text or "<пусто>")
-        print("\\n--- РАЗБОР СТРАНИЦЫ ---")
+        print("\n--- РАЗБОР СТРАНИЦЫ ---")
         print(f"Категория: {page.category!r}")
         print(f"Предметов на странице: {len(page.items)}")
         print(f"Всего предметов: {page.total_items!r}")
         print(f"Страница: {page.page!r}/{page.pages!r}")
         for item in page.items:
             print(f"  #{item.index}: {item.name!r} | исходная строка: {item.raw_label!r}")
-        print("\\n--- КНОПКИ ---")
+        print("\n--- КНОПКИ ---")
         for row_index, row in enumerate(materials.buttons or [], 1):
             print(f"Ряд {row_index}: " + " | ".join(button.text for button in row))
     finally:
@@ -55,7 +55,7 @@ async def main() -> None:
         try:
             await inspect_account(account)
         except Exception as exc:
-            print(f"\\nОШИБКА аккаунта {account['name']}: {type(exc).__name__}: {exc}")
+            print(f"\nОШИБКА аккаунта {account['name']}: {type(exc).__name__}: {exc}")
 
 
 if __name__ == "__main__":
