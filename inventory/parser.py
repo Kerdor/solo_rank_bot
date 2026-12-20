@@ -23,7 +23,6 @@ _CATEGORY_LABELS = {
 
 _ITEM_LINE = re.compile(r"^\s*(\d+)\.\s*(.*?)\s*$")
 _QUANTITY = re.compile(r"\s+x(\d+)\b", re.IGNORECASE)
-_QUANTITY = re.compile(r"\s+x(\d+)\b", re.IGNORECASE)
 _POWER = re.compile(r"\bGS\s*(\d+)", re.IGNORECASE)
 _LEVEL = re.compile(r"\[Ур\.\s*([^\]]+)\]")
 _BONUS = re.compile(r"([А-ЯЁA-Za-z][А-ЯЁа-яёA-Za-z ]*?)\s*([+-]\d+)")
