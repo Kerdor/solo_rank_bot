@@ -33,6 +33,10 @@ class RiftInterceptor:
     def __init__(self, chat):
         self.chat = chat
         self._handled: set[tuple[int, int, str]] = set()
+        # Сообщения, в которых мы уже нажали «Сканировать ядро».
+        # Игра заменяет текст такого сообщения, поэтому для перехвата
+        # идентифицируем его по chat_id + message_id, а не по тексту.
+        self._scanned: set[tuple[int, int]] = set()
         self._lock = asyncio.Lock()
         chat.client.add_event_handler(
             self._on_new_message, events.NewMessage(incoming=True)
@@ -46,7 +50,14 @@ class RiftInterceptor:
         self, event, stage: str, button_label: str | None
     ) -> None:
         message = event.message
-        if not _is_rift_message(message.raw_text or ""):
+        message_key = (int(event.chat_id), int(message.id))
+
+        if stage == "scan":
+            if not _is_rift_message(message.raw_text or ""):
+                return
+        elif message_key not in self._scanned:
+            # Отредактированное сообщение уже не содержит исходный текст разлома.
+            # Реагируем только на то сообщение, где сами запустили сканирование.
             return
 
         try:
@@ -80,6 +91,8 @@ class RiftInterceptor:
                 await self.chat._with_flood(button.click)
             except BotResponseTimeoutError:
                 pass  # callback мог сработать, даже если игра не прислала ответ
+            if stage == "scan":
+                self._scanned.add(message_key)
             self.chat.log.info(
                 "разлом #%s: нажата кнопка «%s» в стадии %s",
                 message.id, button.text, stage,
