@@ -1,0 +1,266 @@
+"""Последовательная передача материалов с доноров на основной аккаунт."""
+
+import asyncio
+import json
+import time
+from pathlib import Path
+
+from economy.accounts import PRIMARY_ACCOUNT, trade_username
+from inventory.parser import is_inventory_list, parse_inventory_page
+from telegram.buttons import find_button
+
+
+STATE_PATH = Path("material_transfer_state.json")
+TRADE_TIMEOUT = 90
+COMPLETION_TIMEOUT = 75
+
+
+class MaterialTransferError(RuntimeError):
+    """Торговый экран или результат сделки не удалось безопасно подтвердить."""
+
+
+def _button(msg, label: str) -> bool:
+    return find_button(msg, label) is not None
+
+
+def _is_completed(msg) -> bool:
+    text = (getattr(msg, "raw_text", None) or "").casefold()
+    return (
+        "completed" in text
+        or "сделка завершена" in text
+        or "передача завершена" in text
+        or "обмен завершён" in text
+    )
+
+
+def _read_state() -> dict:
+    if not STATE_PATH.exists():
+        return {}
+    try:
+        return json.loads(STATE_PATH.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise MaterialTransferError(
+            f"Не удалось прочитать состояние передач {STATE_PATH}: {exc}"
+        ) from exc
+
+
+def _write_state(state: dict) -> None:
+    temporary = STATE_PATH.with_suffix(".json.tmp")
+    temporary.write_text(
+        json.dumps(state, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    temporary.replace(STATE_PATH)
+
+
+class MaterialTransferService:
+    """Передаёт по одному типу материала и принимает каждую сделку на основе."""
+
+    def __init__(self, chats: dict[str, object]):
+        self.chats = chats
+        self.primary = chats[PRIMARY_ACCOUNT]
+
+    async def run_once(self) -> None:
+        previous = _read_state()
+        if previous.get("pending"):
+            pending = previous["pending"]
+            raise MaterialTransferError(
+                "В файле состояния осталась незавершённая сделка "
+                f"({pending.get('donor')} → {PRIMARY_ACCOUNT}: "
+                f"{pending.get('item')}). Автоматически повторять её небезопасно; "
+                "сначала проверь сделку в игре и очисти pending вручную."
+            )
+
+        donors = [name for name in ("anya", "lex") if name in self.chats]
+        if not donors:
+            raise MaterialTransferError("Не подключён ни один аккаунт-донор (anya или lex)")
+
+        for donor_name in donors:
+            donor = self.chats[donor_name]
+            donor.inventory.trade_mode = True
+            try:
+                await self._transfer_all_from(donor_name, donor)
+            finally:
+                donor.inventory.trade_mode = False
+
+    async def _materials(self, donor):
+        home = await donor.inventory.open()
+        listing = await donor.inventory.select_category(home, "materials")
+        return await donor.inventory.list_category_all(listing)
+
+    async def _transfer_all_from(self, donor_name: str, donor) -> None:
+        while True:
+            entries = await self._materials(donor)
+            available = [
+                (page, item) for page, item in entries
+                if item.quantity is not None and item.quantity > 0
+            ]
+            unknown = [item.name for _, item in entries if item.quantity is None]
+            if unknown:
+                raise MaterialTransferError(
+                    f"{donor_name}: не удалось разобрать количество у материалов: "
+                    + ", ".join(unknown)
+                )
+            if not available:
+                donor.log.info("передача материалов: всё свободное уже отправлено")
+                return
+
+            page_number, item = available[0]
+            await self._transfer_one(
+                donor_name, donor, item.name, item.quantity, page_number, item.index
+            )
+
+    async def _wait_button(self, chat, label: str, after=None):
+        msg = await chat.wait_trade(
+            lambda candidate: _button(candidate, label),
+            timeout=TRADE_TIMEOUT,
+            after_id=after.id if after else None,
+            allow_edit_id=after.id if after else None,
+            previous_text=(after.raw_text or "") if after else None,
+        )
+        if msg is None:
+            raise MaterialTransferError(
+                f"{chat.name}: не дождался экрана с кнопкой «{label}»"
+            )
+        return msg
+
+    async def _click_next(self, chat, msg, label: str, next_label: str):
+        if not await chat.click(msg, label):
+            raise MaterialTransferError(f"{chat.name}: не удалось нажать «{label}»")
+        return await self._wait_button(chat, next_label, after=msg)
+
+    async def _transfer_one(
+        self, donor_name: str, donor, item_name: str, quantity: int,
+        target_page: int, target_index: int,
+    ) -> None:
+        donor.log.info(
+            "передача материалов: готовлю %s x%s на %s",
+            item_name, quantity, PRIMARY_ACCOUNT,
+        )
+        await donor.send(f"/trade {trade_username(PRIMARY_ACCOUNT)}")
+
+        screen = await self._wait_button(donor, "Передать бесплатно")
+        screen = await self._click_next(
+            donor, screen, "Передать бесплатно", "Выбрать предмет"
+        )
+        screen = await self._click_next(
+            donor, screen, "Выбрать предмет", "Мат-лы"
+        )
+        if not await donor.click(screen, "Мат-лы"):
+            raise MaterialTransferError(f"{donor_name}: не удалось открыть категорию «Мат-лы»")
+
+        listing = await donor.wait_trade(
+            is_inventory_list, timeout=TRADE_TIMEOUT,
+            after_id=screen.id, allow_edit_id=screen.id,
+            previous_text=screen.raw_text or "",
+        )
+        if listing is None:
+            raise MaterialTransferError(f"{donor_name}: не открылся список материалов для сделки")
+
+        current = parse_inventory_page(listing.raw_text or "")
+        if current.page is None:
+            raise MaterialTransferError(f"{donor_name}: не распознана страница списка материалов")
+        while current.page < target_page:
+            previous_page = current.page
+            previous_text = listing.raw_text or ""
+            if not await donor.click(listing, "➡️"):
+                raise MaterialTransferError(
+                    f"{donor_name}: нет кнопки следующей страницы материалов"
+                )
+            listing = await donor.wait_trade(
+                lambda msg: (
+                    is_inventory_list(msg)
+                    and parse_inventory_page(msg.raw_text or "").page == previous_page + 1
+                ),
+                timeout=TRADE_TIMEOUT,
+                after_id=listing.id,
+                allow_edit_id=listing.id,
+                previous_text=previous_text,
+            )
+            if listing is None:
+                raise MaterialTransferError(
+                    f"{donor_name}: не открылась страница материалов {previous_page + 1}"
+                )
+            current = parse_inventory_page(listing.raw_text or "")
+
+        selected = next(
+            (entry for entry in current.items if entry.index == target_index),
+            None,
+        )
+        if selected is None or selected.name != item_name:
+            raise MaterialTransferError(
+                f"{donor_name}: на странице {target_page} предмет #{target_index} "
+                f"не совпал с «{item_name}»; сделка остановлена"
+            )
+        if selected.quantity != quantity:
+            raise MaterialTransferError(
+                f"{donor_name}: количество «{item_name}» изменилось "
+                f"({quantity} → {selected.quantity}); сделка остановлена"
+            )
+
+        if not await donor.click(listing, str(target_index)):
+            raise MaterialTransferError(
+                f"{donor_name}: не удалось выбрать «{item_name}»"
+            )
+        quantity_button = f"Всё ({quantity})"
+        quantity_screen = await self._wait_button(donor, quantity_button, after=listing)
+        send_screen = await self._click_next(
+            donor, quantity_screen, quantity_button, "Отправить предложение"
+        )
+
+        state = _read_state()
+        state["pending"] = {
+            "donor": donor_name,
+            "recipient": PRIMARY_ACCOUNT,
+            "item": item_name,
+            "quantity": quantity,
+            "created_at": int(time.time()),
+        }
+        _write_state(state)
+
+        incoming_task = asyncio.create_task(
+            self.primary.wait_trade(
+                lambda msg: _button(msg, "Принять подарок"),
+                timeout=TRADE_TIMEOUT,
+            )
+        )
+        if not await donor.click(send_screen, "Отправить предложение"):
+            incoming_task.cancel()
+            raise MaterialTransferError(
+                f"{donor_name}: не удалось отправить предложение по «{item_name}»"
+            )
+
+        incoming = await incoming_task
+        if incoming is None:
+            raise MaterialTransferError(
+                f"{donor_name}: предложение по «{item_name}» отправлено, "
+                "но основа не получила кнопку «Принять подарок»; pending сохранён"
+            )
+        if not await self.primary.click(incoming, "Принять подарок"):
+            raise MaterialTransferError(
+                f"{PRIMARY_ACCOUNT}: не удалось принять подарок «{item_name}»; pending сохранён"
+            )
+
+        completion_tasks = {
+            asyncio.create_task(donor.wait_trade(_is_completed, timeout=COMPLETION_TIMEOUT)),
+            asyncio.create_task(self.primary.wait_trade(_is_completed, timeout=COMPLETION_TIMEOUT)),
+        }
+        done, pending_tasks = await asyncio.wait(
+            completion_tasks, timeout=COMPLETION_TIMEOUT,
+            return_when=asyncio.FIRST_COMPLETED,
+        )
+        for task in pending_tasks:
+            task.cancel()
+        if not any(task.result() is not None for task in done):
+            raise MaterialTransferError(
+                f"Не получено подтверждение completed для «{item_name}»; "
+                "pending сохранён, повторять сделку автоматически нельзя"
+            )
+
+        state = _read_state()
+        state["last_completed"] = {
+            **state.pop("pending"),
+            "completed_at": int(time.time()),
+        }
+        _write_state(state)
+        donor.log.info("материал передан и принят: %s x%s", item_name, quantity)
