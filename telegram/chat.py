@@ -40,6 +40,10 @@ class GameChat:
         self.inventory = InventoryManager(self)
         self.log = _TaggedLogger(base_log, {"name": name})
         self.inbox: asyncio.Queue = asyncio.Queue()
+        self.trade_inbox: asyncio.Queue = asyncio.Queue()
+        self.trade_active = False
+        self.trade_finished = asyncio.Event()
+        self.trade_finished.set()
         self.daily_requested = asyncio.Event()
         self._action_times = deque()     # когда были последние действия (для потолка в минуту)
         self._last_action = 0.0
@@ -69,7 +73,12 @@ class GameChat:
         except Exception:
             pass
         self.capture.record(msg, "edited" if getattr(event, "edit_date", None) else "new")
-        self.inbox.put_nowait(msg)
+        if self.trade_active:
+            self.trade_inbox.put_nowait(msg)
+            if classify(event.raw_text or "") == "report":
+                self.inbox.put_nowait(msg)
+        else:
+            self.inbox.put_nowait(msg)
 
     async def _on_toggle(self, event):
         self.allow_exhausted = event.pattern_match.group(1).lower() == "on"
@@ -274,6 +283,30 @@ class GameChat:
             self.log.debug("пропускаю сообщение #%s, тип=%s: %s",
                            msg.id, classify(msg.raw_text or ""),
                            (msg.raw_text or "").replace("\n", " ")[:180])
+
+    async def wait_trade(self, pred=None, timeout=RESPONSE_TIMEOUT, after_id=None,
+                         allow_edit_id=None, previous_text=None):
+        """Ожидает сообщения торгового сценария отдельно от очереди данжей."""
+        loop = asyncio.get_running_loop()
+        end = loop.time() + timeout
+        while True:
+            left = end - loop.time()
+            if left <= 0:
+                return None
+            try:
+                msg = await asyncio.wait_for(self.trade_inbox.get(), left)
+            except asyncio.TimeoutError:
+                return None
+            if after_id is not None and msg.id <= after_id:
+                is_expected_edit = (
+                    allow_edit_id is not None
+                    and msg.id == allow_edit_id
+                    and (msg.raw_text or "") != (previous_text or "")
+                )
+                if not is_expected_edit:
+                    continue
+            if pred is None or pred(msg):
+                return msg
 
     async def click(self, msg, text: str) -> bool:
         btn = find_button(msg, text)
