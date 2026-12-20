@@ -29,6 +29,8 @@ daily_state.json
 daily_state.json.tmp
 dungeon_data.json
 dungeon_data.json.*.tmp
+dungeon_targets.json
+dungeon_targets.json.*.tmp
 team_resources.json
 team_resources.json.*.tmp
 
