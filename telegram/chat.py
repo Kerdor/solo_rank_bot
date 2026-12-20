@@ -25,12 +25,14 @@ class _TaggedLogger(logging.LoggerAdapter):
 
 class GameChat:
     def __init__(self, client, bot_username, name, allow_exhausted=False, dungeon_db=None,
-                 action_gap=ACTION_GAP, max_actions_per_minute=MAX_ACTIONS_PER_MINUTE):
+                 dungeon_targets=None, action_gap=ACTION_GAP,
+                 max_actions_per_minute=MAX_ACTIONS_PER_MINUTE):
         self.client = client
         self.bot = bot_username
         self.name = name
         self.allow_exhausted = allow_exhausted
         self.dungeon_db = dungeon_db
+        self.dungeon_targets = dungeon_targets
         # Можно переопределить темп для отдельной утилиты, не меняя основной бот.
         self.action_gap = action_gap
         self.max_actions_per_minute = max_actions_per_minute
@@ -50,6 +52,10 @@ class GameChat:
             self._on_game_message, events.MessageEdited(chats=bot_username, incoming=True))
         client.add_event_handler(
             self._on_toggle, events.NewMessage(chats="me", pattern=r"(?i)^/exhaust (on|off)$"))
+        client.add_event_handler(
+            self._on_dungeons_menu, events.NewMessage(chats="me", pattern=r"(?i)^/dungeons$"))
+        client.add_event_handler(
+            self._on_dungeon_command, events.NewMessage(chats="me", pattern=r"(?i)^/dungeon(?:\\s+.*)?$"))
 
     # ---- события ----
     async def _on_game_message(self, event):
@@ -70,6 +76,124 @@ class GameChat:
         state = "вкл" if self.allow_exhausted else "выкл"
         self.log.info("режим истощения: %s", state)
         await event.reply(f"Режим истощения: {state}")
+
+    def _dungeon_catalog(self):
+        if self.dungeon_db is None:
+            return []
+        catalog = []
+        for rank, group in self.dungeon_db.data.get("dungeons", {}).items():
+            for name, info in group.items():
+                catalog.append({
+                    "rank": rank,
+                    "name": name,
+                    "def": info.get("def"),
+                })
+        return sorted(catalog, key=lambda item: (item["rank"], item["name"].casefold()))
+
+    def _render_dungeons_menu(self):
+        if self.dungeon_targets is None:
+            return "Управление маршрутами данжей не подключено."
+        config = self.dungeon_targets.get(self.name)
+        mode = "строгий" if config["mode"] == "strict" else "гибкий"
+        lines = [
+            f"Маршрут данжей аккаунта «{self.name}»",
+            f"Режим: {mode}",
+            "",
+            "Цели по приоритету:",
+        ]
+        if config["targets"]:
+            for index, target in enumerate(config["targets"], 1):
+                lines.append(f'{index}. [{target["rank"]}] {target["name"]}')
+        else:
+            lines.append("Список пуст — используется обычный выбор данжей.")
+        lines.extend([
+            "",
+            "Команды:",
+            "/dungeon add 1 — добавить данж №1 из каталога",
+            "/dungeon add E|Название — добавить по рангу и названию",
+            "/dungeon remove 1 — удалить цель №1 из маршрута",
+            "/dungeon mode strict — только цели из списка",
+            "/dungeon mode flex — цели в приоритете, затем обычный выбор",
+            "/dungeon clear — очистить маршрут",
+            "",
+            "Уже обнаруженные данжи:",
+        ])
+        catalog = self._dungeon_catalog()
+        if catalog:
+            for index, item in enumerate(catalog[:30], 1):
+                defense = item["def"] if item["def"] is not None else "?"
+                lines.append(f'{index}. [{item["rank"]}] {item["name"]} — DEF {defense}')
+            if len(catalog) > 30:
+                lines.append(f"... и ещё {len(catalog) - 30}")
+        else:
+            lines.append("Каталог пока пуст. Он заполнится после получения радара.")
+        return "\n".join(lines)
+
+    async def _on_dungeons_menu(self, event):
+        await event.reply(self._render_dungeons_menu())
+
+    async def _on_dungeon_command(self, event):
+        if self.dungeon_targets is None:
+            await event.reply("Хранилище маршрутов не подключено.")
+            return
+        parts = (event.raw_text or "").strip().split(maxsplit=2)
+        if len(parts) < 2:
+            await event.reply(self._render_dungeons_menu())
+            return
+
+        action = parts[1].lower()
+        argument = parts[2].strip() if len(parts) > 2 else ""
+
+        if action == "add":
+            if not argument:
+                await event.reply("Укажи номер из каталога или ранг|название. Пример: /dungeon add 1")
+                return
+            if argument.isdigit():
+                catalog = self._dungeon_catalog()
+                index = int(argument)
+                if not 1 <= index <= len(catalog):
+                    await event.reply(f"В каталоге нет данжа с номером {index}. Открой /dungeons.")
+                    return
+                target = catalog[index - 1]
+                rank, name = target["rank"], target["name"]
+            elif "|" in argument:
+                rank, name = (part.strip() for part in argument.split("|", 1))
+            else:
+                await event.reply("Формат: /dungeon add 1 или /dungeon add E|Название")
+                return
+            added = self.dungeon_targets.add(self.name, rank, name)
+            result = "Добавил" if added else "Этот данж уже есть в маршруте"
+            await event.reply(f"{result}: [{rank}] {name}\n\n{self._render_dungeons_menu()}")
+            return
+
+        if action == "remove":
+            if not argument.isdigit():
+                await event.reply("Укажи номер цели из маршрута. Открой /dungeons.")
+                return
+            removed = self.dungeon_targets.remove(self.name, int(argument))
+            if removed is None:
+                await event.reply("Цель с таким номером не найдена.")
+            else:
+                await event.reply(
+                    f'Удалил: [{removed["rank"]}] {removed["name"]}\n\n{self._render_dungeons_menu()}'
+                )
+            return
+
+        if action == "clear":
+            count = self.dungeon_targets.clear(self.name)
+            await event.reply(f"Маршрут очищен. Удалено целей: {count}.")
+            return
+
+        if action == "mode":
+            try:
+                self.dungeon_targets.set_mode(self.name, argument.lower())
+            except ValueError as exc:
+                await event.reply(f"{exc}\nИспользование: /dungeon mode strict|flex")
+                return
+            await event.reply(self._render_dungeons_menu())
+            return
+
+        await event.reply(self._render_dungeons_menu())
 
     # ---- примитивы ----
     def drain(self):
