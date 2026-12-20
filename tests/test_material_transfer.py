@@ -6,6 +6,7 @@ from economy.material_transfer import (
     _is_completed,
     _is_trade_material_selection,
     _parse_available_quantity,
+    MaterialTransferService,
 )
 from inventory.manager import InventoryManager
 
@@ -89,3 +90,52 @@ def test_parse_available_quantity_from_trade_listing():
 
 def test_parse_available_quantity_from_quantity_prompt():
     assert _parse_available_quantity("📦 Доступно в инвентаре: 1 шт.") == 1
+
+
+
+def test_pending_map_supports_legacy_single_and_multiple_trades():
+    legacy = {"pending": {"donor": "anya", "item": "Кровь ящера"}}
+    multiple = {
+        "pending": {
+            "anya": {"donor": "anya", "item": "Кровь ящера"},
+            "lex": {"donor": "lex", "item": "Осколок"},
+        }
+    }
+
+    assert MaterialTransferService._pending_map(legacy) == {
+        "anya": legacy["pending"]
+    }
+    assert MaterialTransferService._pending_map(multiple) == multiple["pending"]
+
+
+def test_run_once_starts_donor_transfers_concurrently(tmp_path, monkeypatch):
+    import economy.material_transfer as transfer_module
+
+    monkeypatch.setattr(
+        transfer_module, "STATE_PATH", tmp_path / "material_transfer_state.json"
+    )
+    service = MaterialTransferService({
+        "kerdor": SimpleNamespace(),
+        "anya": SimpleNamespace(),
+        "lex": SimpleNamespace(),
+    })
+    started = asyncio.Queue()
+    release = asyncio.Event()
+
+    async def fake_transfer(donor_name, donor, *, max_items=None):
+        await started.put(donor_name)
+        await release.wait()
+        return 1
+
+    service._transfer_all_from = fake_transfer
+
+    async def scenario():
+        task = asyncio.create_task(
+            service.run_once(donor_names=("anya", "lex"))
+        )
+        names = {await started.get(), await started.get()}
+        release.set()
+        await task
+        return names
+
+    assert asyncio.run(scenario()) == {"anya", "lex"}
