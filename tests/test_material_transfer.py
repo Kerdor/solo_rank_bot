@@ -1,7 +1,7 @@
 import asyncio
 from types import SimpleNamespace
 
-from economy.material_transfer import _is_completed
+from economy.material_transfer import _is_completed, _is_trade_material_selection, _parse_trade_material_page
 from inventory.manager import InventoryManager
 
 
@@ -82,3 +82,27 @@ def test_transfer_test_limit_stops_after_one_material():
 
     assert count == 1
     assert transferred == [("anya", "Грязная вода", 4, 1, 1)]
+
+
+
+def test_trade_material_page_parser_reads_real_trade_screen_format():
+    message = SimpleNamespace(raw_text=(
+        "🤝 Сделка #f2574bd2: Выбор предмета\n"
+        "📂 Категория: 🧩 Материалы\n"
+        "📄 Страница: 1 / 4\n"
+        "1. **Коготь земноводного** [Ранг: E]\n"
+        "🔵 Редкий | 📦 В наличии: 1 шт. | ⚒️ +0 | GS 0\n"
+        "2. **Кровь сектанта** [Ранг: E]\n"
+        "🟣 Эпический | 📦 В наличии: 2 шт. | ⚒️ +0 | GS 0\n"
+    ))
+
+    assert _is_trade_material_selection(message)
+    parsed = _parse_trade_material_page(message.raw_text)
+    assert parsed == {
+        "page": 1,
+        "pages": 4,
+        "items": [
+            {"index": 1, "name": "Коготь земноводного", "quantity": 1},
+            {"index": 2, "name": "Кровь сектанта", "quantity": 2},
+        ],
+    }
