@@ -1,7 +1,13 @@
 import asyncio
 from types import SimpleNamespace
 
-from economy.material_transfer import (\n    MaterialTransferError,\n    _first_available_material,\n    _is_completed,\n    _is_trade_material_selection,\n    _parse_trade_material_page,\n)
+from economy.material_transfer import (
+    MaterialTransferError,
+    _first_available_material,
+    _is_completed,
+    _is_trade_material_selection,
+    _parse_trade_material_page,
+)
 from inventory.manager import InventoryManager
 
 
@@ -56,24 +62,17 @@ def test_unconfirmed_trade_message_is_not_treated_as_completed():
     assert not _is_completed(message)
 
 
-
 def test_transfer_test_limit_stops_after_one_material():
     from economy.material_transfer import MaterialTransferService
 
     service = MaterialTransferService.__new__(MaterialTransferService)
-    item = SimpleNamespace(name="Грязная вода", quantity=4, index=1)
     donor = SimpleNamespace()
     transferred = []
 
-    async def materials(_donor):
-        return [(1, item), (1, SimpleNamespace(
-            name="Костяная крошка", quantity=42, index=2
-        ))]
+    async def transfer_one(donor_name, _donor):
+        transferred.append(donor_name)
+        return True
 
-    async def transfer_one(donor_name, _donor, item_name, quantity):
-        transferred.append((donor_name, item_name, quantity))
-
-    service._materials = materials
     service._transfer_one = transfer_one
 
     count = asyncio.run(
@@ -81,8 +80,7 @@ def test_transfer_test_limit_stops_after_one_material():
     )
 
     assert count == 1
-    assert transferred == [("anya", "Грязная вода", 4)]
-
+    assert transferred == ["anya"]
 
 
 def test_trade_material_page_parser_reads_real_trade_screen_format():
@@ -106,7 +104,6 @@ def test_trade_material_page_parser_reads_real_trade_screen_format():
             {"index": 2, "name": "Кровь сектанта", "quantity": 2},
         ],
     }
-
 
 
 def test_first_available_material_uses_trade_page_order_and_skips_empty_stacks():
