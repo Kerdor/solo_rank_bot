@@ -1,6 +1,10 @@
 from types import SimpleNamespace
 
-from telegram.rift import _find_only_button, _is_rift_message
+from telegram.rift import (
+    _find_only_button,
+    _is_rift_message,
+    _is_tracked_rift_update,
+)
 
 
 def test_detects_full_unstable_rift_announcement():
@@ -43,3 +47,15 @@ def test_intercept_does_not_click_when_message_has_no_buttons():
     message = SimpleNamespace(buttons=None)
 
     assert _find_only_button(message) is None
+
+
+
+def test_recognizes_edited_message_after_its_rift_text_was_replaced():
+    # После сканирования игра меняет текст, но сохраняет ID сообщения.
+    updated_text = "⚡ ЯДРО СТАБИЛИЗИРОВАЛОСЬ! Сканирование завершено."
+    assert not _is_rift_message(updated_text)
+    assert _is_tracked_rift_update(123, 456, {(123, 456)})
+
+
+def test_ignores_edits_of_messages_that_were_not_scanned_by_bot():
+    assert not _is_tracked_rift_update(123, 456, {(123, 999)})
