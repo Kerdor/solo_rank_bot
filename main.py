@@ -15,6 +15,7 @@ from dungeon.database import DungeonDatabase
 from dungeon.targets import DungeonTargets
 from economy.material_transfer import hourly_material_transfer_scheduler
 from telegram.chat import GameChat
+from telegram.rift import RiftInterceptor
 
 
 def check_config():
@@ -73,6 +74,8 @@ async def main():
         log.info("[%s] вошёл", acc["name"])
 
     chat_map = {chat.name: chat for chat in chats}
+    if "kerdor" in chat_map:
+        RiftInterceptor(chat_map["kerdor"])
     transfer_enabled = "kerdor" in chat_map and any(
         name in chat_map for name in ("anya", "lex")
     )
