@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import re
 import time
 from pathlib import Path
 
@@ -25,6 +26,49 @@ class MaterialTransferError(RuntimeError):
 
 def _button(msg, label: str) -> bool:
     return find_button(msg, label) is not None
+
+
+def _parse_trade_material_page(text: str):
+    """Разбирает отдельный экран выбора предмета в окне /trade."""
+    page_match = re.search(r"Страница:\s*(\d+)\s*/\s*(\d+)", text, re.IGNORECASE)
+    if not page_match:
+        return None
+
+    lines = text.splitlines()
+    items = []
+    for index, line in enumerate(lines):
+        match = re.match(r"^\s*(\d+)\\?\.\s+\*\*(.+?)\*\*", line)
+        if not match:
+            continue
+        quantity = None
+        for detail in lines[index + 1:index + 3]:
+            quantity_match = re.search(
+                r"В наличии:\s*(\d+)\s*шт\.? ", detail, re.IGNORECASE
+            )
+            if quantity_match:
+                quantity = int(quantity_match.group(1))
+                break
+        items.append({
+            "index": int(match.group(1)),
+            "name": match.group(2).strip(),
+            "quantity": quantity,
+        })
+
+    return {
+        "page": int(page_match.group(1)),
+        "pages": int(page_match.group(2)),
+        "items": items,
+    }
+
+
+def _is_trade_material_selection(msg) -> bool:
+    text = getattr(msg, "raw_text", None) or ""
+    return (
+        "Сделка #" in text
+        and "Выбор предмета" in text
+        and "Категория:" in text
+        and "Страница:" in text
+    )
 
 
 def _is_completed(msg) -> bool:
@@ -166,27 +210,34 @@ class MaterialTransferService:
             raise MaterialTransferError(f"{donor_name}: не удалось открыть категорию «Мат-лы»")
 
         listing = await donor.wait_trade(
-            is_inventory_list, timeout=TRADE_TIMEOUT,
+            _is_trade_material_selection, timeout=TRADE_TIMEOUT,
             after_id=screen.id, allow_edit_id=screen.id,
             previous_text=screen.raw_text or "",
         )
         if listing is None:
-            raise MaterialTransferError(f"{donor_name}: не открылся список материалов для сделки")
+            raise MaterialTransferError(
+                f"{donor_name}: не открылся экран выбора материалов в сделке"
+            )
 
-        current = parse_inventory_page(listing.raw_text or "")
-        if current.page is None:
-            raise MaterialTransferError(f"{donor_name}: не распознана страница списка материалов")
-        while current.page < target_page:
-            previous_page = current.page
+        current = _parse_trade_material_page(listing.raw_text or "")
+        if current is None:
+            raise MaterialTransferError(
+                f"{donor_name}: не распознана пагинация списка материалов сделки"
+            )
+        while current["page"] < target_page:
+            previous_page = current["page"]
             previous_text = listing.raw_text or ""
             if not await donor.click(listing, "➡️"):
                 raise MaterialTransferError(
-                    f"{donor_name}: нет кнопки следующей страницы материалов"
+                    f"{donor_name}: нет кнопки следующей страницы материалов сделки"
                 )
             listing = await donor.wait_trade(
                 lambda msg: (
-                    is_inventory_list(msg)
-                    and parse_inventory_page(msg.raw_text or "").page == previous_page + 1
+                    _is_trade_material_selection(msg)
+                    and (
+                        parsed := _parse_trade_material_page(msg.raw_text or "")
+                    ) is not None
+                    and parsed["page"] == previous_page + 1
                 ),
                 timeout=TRADE_TIMEOUT,
                 after_id=listing.id,
@@ -195,26 +246,26 @@ class MaterialTransferService:
             )
             if listing is None:
                 raise MaterialTransferError(
-                    f"{donor_name}: не открылась страница материалов {previous_page + 1}"
+                    f"{donor_name}: не открылась страница материалов сделки {previous_page + 1}"
                 )
-            current = parse_inventory_page(listing.raw_text or "")
+            current = _parse_trade_material_page(listing.raw_text or "")
 
         selected = next(
-            (entry for entry in current.items if entry.index == target_index),
+            (entry for entry in current["items"] if entry["name"] == item_name),
             None,
         )
-        if selected is None or selected.name != item_name:
+        if selected is None:
             raise MaterialTransferError(
-                f"{donor_name}: на странице {target_page} предмет #{target_index} "
-                f"не совпал с «{item_name}»; сделка остановлена"
+                f"{donor_name}: «{item_name}» не найден на странице сделки "
+                f"{target_page}; передача остановлена"
             )
-        if selected.quantity != quantity:
+        if selected["quantity"] != quantity:
             raise MaterialTransferError(
-                f"{donor_name}: количество «{item_name}» изменилось "
-                f"({quantity} → {selected.quantity}); сделка остановлена"
+                f"{donor_name}: количество «{item_name}» в сделке не совпало "
+                f"({quantity} → {selected['quantity']}); передача остановлена"
             )
 
-        if not await donor.click(listing, str(target_index)):
+        if not await donor.click(listing, str(selected["index"])):
             raise MaterialTransferError(
                 f"{donor_name}: не удалось выбрать «{item_name}»"
             )
