@@ -37,6 +37,15 @@ def _is_trade_material_selection(msg) -> bool:
     )
 
 
+def _parse_available_quantity(text: str) -> int | None:
+    match = re.search(
+        r"(?:В наличии|Доступно в инвентаре):\s*(\d+)\s*шт\.?",
+        text or "",
+        re.IGNORECASE,
+    )
+    return int(match.group(1)) if match else None
+
+
 def _is_completed(msg) -> bool:
     text = (getattr(msg, "raw_text", None) or "").casefold()
     return (
@@ -208,13 +217,11 @@ class MaterialTransferService:
             )
 
         quantity_text = quantity_screen.raw_text or ""
-        available_match = re.search(
-            r"(?:В наличии|Доступно в инвентаре):\s*(\d+)\s*шт\.?",
-            f"{listing_text}\n{quantity_text}",
-            re.IGNORECASE,
+        available_quantity = _parse_available_quantity(
+            f"{listing_text}\n{quantity_text}"
         )
-        if available_match:
-            quantity = int(available_match.group(1))
+        if available_quantity is not None:
+            quantity = available_quantity
         if quantity is None or quantity < 1:
             raise MaterialTransferError(
                 f"{donor_name}: не удалось определить доступное количество "
