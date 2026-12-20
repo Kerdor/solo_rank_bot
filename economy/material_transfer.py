@@ -84,31 +84,64 @@ class MaterialTransferService:
     def __init__(self, chats: dict[str, object]):
         self.chats = chats
         self.primary = chats[PRIMARY_ACCOUNT]
+        self._state_lock = asyncio.Lock()
+
+    @staticmethod
+    def _pending_map(state: dict) -> dict:
+        pending = state.get("pending")
+        if not pending:
+            return {}
+        # Совместимость с прежним форматом, где хранилась одна сделка.
+        if isinstance(pending, dict) and "donor" in pending:
+            return {pending["donor"]: pending}
+        return pending if isinstance(pending, dict) else {}
+
+    async def accept_incoming_gifts(self) -> None:
+        """Единый получатель: принимает входящие предложения от обоих доноров."""
+        self.primary.log.info("приём входящих подарков включён")
+        while True:
+            incoming = await self.primary.wait_trade(
+                lambda msg: _button(msg, "Принять подарок"),
+                timeout=TRADE_TIMEOUT,
+            )
+            if incoming is None:
+                continue
+            if await self.primary.click(incoming, "Принять подарок"):
+                self.primary.log.info("принял входящее предложение материалов")
 
     async def run_once(
         self, *, max_items: int | None = None, donor_names: tuple[str, ...] = ("anya", "lex")
     ) -> None:
         previous = _read_state()
-        if previous.get("pending"):
-            pending = previous["pending"]
+        pending = self._pending_map(previous)
+        if pending:
+            details = ", ".join(
+                f"{item.get('donor')} → {PRIMARY_ACCOUNT}: {item.get('item')}"
+                for item in pending.values()
+            )
             raise MaterialTransferError(
-                "В файле состояния осталась незавершённая сделка "
-                f"({pending.get('donor')} → {PRIMARY_ACCOUNT}: "
-                f"{pending.get('item')}). Автоматически повторять её небезопасно; "
-                "сначала проверь сделку в игре и очисти pending вручную."
+                "В файле состояния остались незавершённые сделки "
+                f"({details}). Автоматически повторять их небезопасно; "
+                "сначала проверь сделки в игре и очисти pending вручную."
             )
 
         donors = [name for name in donor_names if name in self.chats]
         if not donors:
             raise MaterialTransferError("Не подключён ни один аккаунт-донор (anya или lex)")
 
-        transferred = 0
-        for donor_name in donors:
-            donor = self.chats[donor_name]
-            transferred += await self._transfer_all_from(
-                donor_name, donor,
-                max_items=None if max_items is None else max_items - transferred,
+        results = await asyncio.gather(*(
+            self._transfer_all_from(
+                donor_name,
+                self.chats[donor_name],
+                max_items=max_items,
             )
+            for donor_name in donors
+        ), return_exceptions=True)
+        errors = [result for result in results if isinstance(result, BaseException)]
+        if errors:
+            raise MaterialTransferError(
+                "Ошибка параллельной передачи: " + "; ".join(map(str, errors))
+            ) from errors[0]
 
     async def _transfer_all_from(
         self, donor_name: str, donor, *, max_items: int | None = None
@@ -252,82 +285,69 @@ class MaterialTransferService:
             donor, quantity_screen, quantity_button, "Отправить предложение"
         )
 
-        state = _read_state()
-        state["pending"] = {
-            "donor": donor_name,
-            "recipient": PRIMARY_ACCOUNT,
-            "item": item_name,
-            "quantity": quantity,
-            "created_at": int(time.time()),
-        }
-        _write_state(state)
+        async with self._state_lock:
+            state = _read_state()
+            pending = self._pending_map(state)
+            if donor_name in pending:
+                raise MaterialTransferError(
+                    f"{donor_name}: уже есть незавершённая сделка в состоянии"
+                )
+            pending[donor_name] = {
+                "donor": donor_name,
+                "recipient": PRIMARY_ACCOUNT,
+                "item": item_name,
+                "quantity": quantity,
+                "created_at": int(time.time()),
+            }
+            state["pending"] = pending
+            _write_state(state)
 
-        incoming_task = asyncio.create_task(
-            self.primary.wait_trade(
-                lambda msg: _button(msg, "Принять подарок"),
-                timeout=TRADE_TIMEOUT,
-            )
+        completion_task = asyncio.create_task(
+            donor.wait_trade(_is_completed, timeout=COMPLETION_TIMEOUT)
         )
         try:
             sent = await donor.click(send_screen, "Отправить предложение")
         except Exception:
-            incoming_task.cancel()
-            await asyncio.gather(incoming_task, return_exceptions=True)
+            completion_task.cancel()
+            await asyncio.gather(completion_task, return_exceptions=True)
             raise
 
         if not sent:
-            incoming_task.cancel()
-            await asyncio.gather(incoming_task, return_exceptions=True)
-            state = _read_state()
-            state.pop("pending", None)
-            _write_state(state)
+            completion_task.cancel()
+            await asyncio.gather(completion_task, return_exceptions=True)
+            async with self._state_lock:
+                state = _read_state()
+                pending = self._pending_map(state)
+                pending.pop(donor_name, None)
+                state["pending"] = pending
+                _write_state(state)
             raise MaterialTransferError(
                 f"{donor_name}: не удалось отправить предложение по «{item_name}»"
             )
 
-        incoming = await incoming_task
-        if incoming is None:
-            raise MaterialTransferError(
-                f"{donor_name}: предложение по «{item_name}» отправлено, "
-                "но основа не получила кнопку «Принять подарок»; pending сохранён"
-            )
-        if not await self.primary.click(incoming, "Принять подарок"):
-            raise MaterialTransferError(
-                f"{PRIMARY_ACCOUNT}: не удалось принять подарок «{item_name}»; pending сохранён"
-            )
-
-        completion_tasks = {
-            asyncio.create_task(
-                donor.wait_trade(_is_completed, timeout=COMPLETION_TIMEOUT)
-            ),
-            asyncio.create_task(
-                self.primary.wait_trade(_is_completed, timeout=COMPLETION_TIMEOUT)
-            ),
-        }
-        done, pending_tasks = await asyncio.wait(
-            completion_tasks, return_when=asyncio.FIRST_COMPLETED
-        )
-        completed = any(task.result() is not None for task in done)
-        if not completed and pending_tasks:
-            remaining = await asyncio.gather(*pending_tasks)
-            completed = any(result is not None for result in remaining)
-        else:
-            for task in pending_tasks:
-                task.cancel()
-            if pending_tasks:
-                await asyncio.gather(*pending_tasks, return_exceptions=True)
+        completed_message = await completion_task
+        completed = completed_message is not None
         if not completed:
             raise MaterialTransferError(
                 f"Не получено подтверждение completed для «{item_name}»; "
                 "pending сохранён, повторять сделку автоматически нельзя"
             )
 
-        state = _read_state()
-        state["last_completed"] = {
-            **state.pop("pending"),
-            "completed_at": int(time.time()),
-        }
-        _write_state(state)
+        async with self._state_lock:
+            state = _read_state()
+            pending = self._pending_map(state)
+            finished = pending.pop(donor_name, None)
+            state["pending"] = pending
+            state["last_completed"] = {
+                **(finished or {
+                    "donor": donor_name,
+                    "recipient": PRIMARY_ACCOUNT,
+                    "item": item_name,
+                    "quantity": quantity,
+                }),
+                "completed_at": int(time.time()),
+            }
+            _write_state(state)
         donor.log.info("материал передан и принят: %s x%s", item_name, quantity)
         return True
 
