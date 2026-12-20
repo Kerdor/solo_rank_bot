@@ -289,11 +289,7 @@ class MaterialTransferService:
 
 
 async def hourly_material_transfer_scheduler(chats: dict[str, object]) -> None:
-    """Раз в час передаёт материалы между завершёнными циклами аккаунтов.
-
-    Сначала приостанавливает kerdor + anya и выполняет их обмен.
-    Затем, не отпуская основной аккаунт, дожидается lex и выполняет второй обмен.
-    """
+    """Стартовая передача сразу после проверки данжей, затем повтор раз в час."""
     test_mode = (
         os.getenv("MATERIAL_TRANSFER_TEST_MODE", "").strip().lower()
         in {"1", "true", "yes", "on"}
@@ -315,6 +311,7 @@ async def hourly_material_transfer_scheduler(chats: dict[str, object]) -> None:
     service = MaterialTransferService(chats)
     loop = asyncio.get_running_loop()
     next_run = loop.time()
+    startup = True
 
     async def pause_and_lock(chat):
         chat.trade_requested.set()
@@ -331,7 +328,9 @@ async def hourly_material_transfer_scheduler(chats: dict[str, object]) -> None:
         chat.activity_lock.release()
 
     while True:
-        await asyncio.sleep(max(0, next_run - loop.time()))
+        # Первый запуск не откладываем: сразу блокируем аккаунты и начинаем торговлю.
+        if next_run > loop.time():
+            await asyncio.sleep(next_run - loop.time())
         locked_donors = []
         primary_locked = False
 
@@ -339,28 +338,35 @@ async def hourly_material_transfer_scheduler(chats: dict[str, object]) -> None:
             await pause_and_lock(primary)
             primary_locked = True
 
+            if startup:
+                # На старте блокируем всех доноров, чтобы они не начали данжи
+                # между последовательными передачами.
+                for donor_name in donor_names:
+                    donor = chats[donor_name]
+                    await pause_and_lock(donor)
+                    locked_donors.append(donor)
+
             for donor_name in donor_names:
                 donor = chats[donor_name]
-                log.info(
-                    "ожидаю завершения текущего цикла %s перед передачей на %s",
-                    donor_name, PRIMARY_ACCOUNT,
-                )
-                await pause_and_lock(donor)
-                locked_donors.append(donor)
+                if not startup:
+                    log.info(
+                        "ожидаю завершения текущего цикла %s перед передачей на %s",
+                        donor_name, PRIMARY_ACCOUNT,
+                    )
+                    await pause_and_lock(donor)
+                    locked_donors.append(donor)
 
-                try:
-                    if test_mode:
-                        log.warning("ТЕСТОВЫЙ РЕЖИМ: передаю один материал с anya")
-                        await service.run_once(
-                            max_items=1, donor_names=(donor_name,)
-                        )
-                    else:
-                        log.info(
-                            "начинаю передачу материалов: %s → %s",
-                            donor_name, PRIMARY_ACCOUNT,
-                        )
-                        await service.run_once(donor_names=(donor_name,))
-                finally:
+                if test_mode:
+                    log.warning("ТЕСТОВЫЙ РЕЖИМ: передаю один материал с anya")
+                    await service.run_once(max_items=1, donor_names=(donor_name,))
+                else:
+                    log.info(
+                        "начинаю передачу материалов: %s → %s",
+                        donor_name, PRIMARY_ACCOUNT,
+                    )
+                    await service.run_once(donor_names=(donor_name,))
+
+                if not startup:
                     unlock_and_resume(donor)
                     locked_donors.remove(donor)
 
@@ -382,4 +388,5 @@ async def hourly_material_transfer_scheduler(chats: dict[str, object]) -> None:
             )
             return
 
+        startup = False
         next_run = loop.time() + TRANSFER_INTERVAL
