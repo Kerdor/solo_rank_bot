@@ -209,8 +209,8 @@ class MaterialTransferService:
 
         quantity_text = quantity_screen.raw_text or ""
         available_match = re.search(
-            r"(?:В наличии|Доступно в инвентаре):\\s*(\\d+)\\s*шт\\.?",
-            f"{listing_text}\\n{quantity_text}",
+            r"(?:В наличии|Доступно в инвентаре):\s*(\d+)\s*шт\.?",
+            f"{listing_text}\n{quantity_text}",
             re.IGNORECASE,
         )
         if available_match:
