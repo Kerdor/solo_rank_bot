@@ -44,17 +44,25 @@ async def _command(chat, cmd: str, timeout: float = 20) -> str:
 
 def _duration_seconds(text: str):
     """Читает длительность сеанса: «3м 52с», «10 минут», «1 ч 5 мин»."""
-    pattern = (
-        r"(?:(\\d+)\\s*(?:ч|час(?:а|ов)?))?\\s*"
-        r"(?:(\\d+)\\s*(?:м|мин(?:ут(?:а|ы)?)?))?\\s*"
-        r"(?:(\\d+)\\s*(?:с|сек(?:унд(?:а|ы)?)?))?"
+    units = re.findall(
+        r"([0-9]+)\s*(ч|час(?:а|ов)?|м|мин(?:ут(?:а|ы)?)?|с|сек(?:унд(?:а|ы)?)?)",
+        text or "",
+        re.IGNORECASE,
     )
-    match = re.search(pattern, text or "", re.IGNORECASE)
-    if not match or not any(match.groups()):
+    if not units:
         return None
-    hours, minutes, seconds = (int(value or 0) for value in match.groups())
-    return hours * 3600 + minutes * 60 + seconds
 
+    total = 0
+    for value, unit in units:
+        unit = unit.lower()
+        amount = int(value)
+        if unit.startswith(("ч", "час")):
+            total += amount * 3600
+        elif unit.startswith(("м", "мин")):
+            total += amount * 60
+        else:
+            total += amount
+    return total
 
 def _is_recovery_completed(message) -> bool:
     """Распознаёт варианты сообщения об окончании лечения."""
