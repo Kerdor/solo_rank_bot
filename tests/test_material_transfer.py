@@ -5,6 +5,7 @@ from economy.material_transfer import (
     MaterialTransferError,
     _is_completed,
     _is_trade_material_selection,
+    _parse_available_quantity,
 )
 from inventory.manager import InventoryManager
 
@@ -79,3 +80,12 @@ def test_transfer_test_limit_stops_after_one_material():
 
     assert count == 1
     assert transferred == ["anya"]
+
+
+
+def test_parse_available_quantity_from_trade_listing():
+    assert _parse_available_quantity("📦 В наличии: 3 шт.") == 3
+
+
+def test_parse_available_quantity_from_quantity_prompt():
+    assert _parse_available_quantity("📦 Доступно в инвентаре: 1 шт.") == 1
