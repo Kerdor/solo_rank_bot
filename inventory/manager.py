@@ -20,6 +20,12 @@ class InventoryManager:
 
     def __init__(self, chat):
         self.chat = chat
+        self.trade_mode = False
+
+    async def _wait(self, *args, **kwargs):
+        if self.trade_mode:
+            return await self.chat.wait_trade(*args, **kwargs)
+        return await self._wait(*args, **kwargs)
 
     async def open(self):
         """Открывает главный экран инвентаря; категорию выбирает отдельный метод."""
