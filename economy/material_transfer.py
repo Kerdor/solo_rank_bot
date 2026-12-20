@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import os
 import time
 from pathlib import Path
 
@@ -63,7 +64,9 @@ class MaterialTransferService:
         self.chats = chats
         self.primary = chats[PRIMARY_ACCOUNT]
 
-    async def run_once(self) -> None:
+    async def run_once(
+        self, *, max_items: int | None = None, donor_names: tuple[str, ...] = ("anya", "lex")
+    ) -> None:
         previous = _read_state()
         if previous.get("pending"):
             pending = previous["pending"]
@@ -74,15 +77,19 @@ class MaterialTransferService:
                 "сначала проверь сделку в игре и очисти pending вручную."
             )
 
-        donors = [name for name in ("anya", "lex") if name in self.chats]
+        donors = [name for name in donor_names if name in self.chats]
         if not donors:
             raise MaterialTransferError("Не подключён ни один аккаунт-донор (anya или lex)")
 
+        transferred = 0
         for donor_name in donors:
             donor = self.chats[donor_name]
             donor.inventory.trade_mode = True
             try:
-                await self._transfer_all_from(donor_name, donor)
+                transferred += await self._transfer_all_from(
+                    donor_name, donor,
+                    max_items=None if max_items is None else max_items - transferred,
+                )
             finally:
                 donor.inventory.trade_mode = False
 
@@ -91,8 +98,11 @@ class MaterialTransferService:
         listing = await donor.inventory.select_category(home, "materials")
         return await donor.inventory.list_category_all(listing)
 
-    async def _transfer_all_from(self, donor_name: str, donor) -> None:
-        while True:
+    async def _transfer_all_from(
+        self, donor_name: str, donor, *, max_items: int | None = None
+    ) -> int:
+        transferred = 0
+        while max_items is None or transferred < max_items:
             entries = await self._materials(donor)
             available = [
                 (page, item) for page, item in entries
@@ -106,12 +116,15 @@ class MaterialTransferService:
                 )
             if not available:
                 donor.log.info("передача материалов: всё свободное уже отправлено")
-                return
+                return transferred
 
             page_number, item = available[0]
             await self._transfer_one(
                 donor_name, donor, item.name, item.quantity, page_number, item.index
             )
+            transferred += 1
+
+        return transferred
 
     async def _wait_button(self, chat, label: str, after=None):
         msg = await chat.wait_trade(
@@ -303,6 +316,7 @@ async def hourly_material_transfer_scheduler(chats: dict[str, object]) -> None:
         return
 
     service = MaterialTransferService(chats)
+    test_mode = os.getenv("MATERIAL_TRANSFER_TEST_MODE", "").strip().lower() in {"1", "true", "yes", "on"}
     loop = asyncio.get_running_loop()
     next_run = loop.time()
 
@@ -321,13 +335,21 @@ async def hourly_material_transfer_scheduler(chats: dict[str, object]) -> None:
                 chat.trade_inbox.get_nowait()
 
         try:
-            log.info("начинаю плановую передачу материалов на %s", PRIMARY_ACCOUNT)
-            await service.run_once()
+            if test_mode:
+                log.warning("ТЕСТОВЫЙ РЕЖИМ: передаю только один материал с anya")
+                await service.run_once(max_items=1, donor_names=("anya",))
+            else:
+                log.info("начинаю плановую передачу материалов на %s", PRIMARY_ACCOUNT)
+                await service.run_once()
         except Exception:
             log.exception("автоматическая передача материалов остановлена")
         finally:
             for chat in participants.values():
                 chat.trade_active = False
                 chat.trade_finished.set()
+
+        if test_mode:
+            log.info("тестовая передача завершена; планировщик остановлен. Удали MATERIAL_TRANSFER_TEST_MODE и перезапусти бота для обычного режима")
+            return
 
         next_run = loop.time() + TRANSFER_INTERVAL
