@@ -244,11 +244,27 @@ class MaterialTransferService:
                 f"{PRIMARY_ACCOUNT}: не удалось принять подарок «{item_name}»; pending сохранён"
             )
 
-        completion_results = await asyncio.gather(
-            donor.wait_trade(_is_completed, timeout=COMPLETION_TIMEOUT),
-            self.primary.wait_trade(_is_completed, timeout=COMPLETION_TIMEOUT),
+        completion_tasks = {
+            asyncio.create_task(
+                donor.wait_trade(_is_completed, timeout=COMPLETION_TIMEOUT)
+            ),
+            asyncio.create_task(
+                self.primary.wait_trade(_is_completed, timeout=COMPLETION_TIMEOUT)
+            ),
+        }
+        done, pending_tasks = await asyncio.wait(
+            completion_tasks, return_when=asyncio.FIRST_COMPLETED
         )
-        if not any(result is not None for result in completion_results):
+        completed = any(task.result() is not None for task in done)
+        if not completed and pending_tasks:
+            remaining = await asyncio.gather(*pending_tasks)
+            completed = any(result is not None for result in remaining)
+        else:
+            for task in pending_tasks:
+                task.cancel()
+            if pending_tasks:
+                await asyncio.gather(*pending_tasks, return_exceptions=True)
+        if not completed:
             raise MaterialTransferError(
                 f"Не получено подтверждение completed для «{item_name}»; "
                 "pending сохранён, повторять сделку автоматически нельзя"
