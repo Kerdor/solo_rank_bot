@@ -358,14 +358,15 @@ async def hourly_material_transfer_scheduler(chats: dict[str, object]) -> None:
         os.getenv("MATERIAL_TRANSFER_TEST_MODE", "").strip().lower()
         in {"1", "true", "yes", "on"}
     )
+    donor_names = tuple(name for name in ("anya", "lex") if name in chats)
     if test_mode:
-        if PRIMARY_ACCOUNT not in chats or "anya" not in chats:
-            log.warning("тестовый перенос отключён: нужны подключённые kerdor и anya")
+        if PRIMARY_ACCOUNT not in chats or not donor_names:
+            log.warning("тестовый перенос отключён: нужны kerdor и хотя бы один донор")
             return
-        donor_names = ("anya",)
-        log.warning("ТЕСТОВЫЙ РЕЖИМ: проверяю передачу одного материала anya → kerdor")
-    else:
-        donor_names = tuple(name for name in ("anya", "lex") if name in chats)
+        log.warning(
+            "ТЕСТОВЫЙ РЕЖИМ: проверяю параллельную передачу по одному материалу "
+            "с каждого подключённого донора"
+        )
 
     if PRIMARY_ACCOUNT not in chats or not donor_names:
         log.warning("перенос материалов отключён: нужны kerdor и хотя бы один донор anya/lex")
@@ -407,7 +408,7 @@ async def hourly_material_transfer_scheduler(chats: dict[str, object]) -> None:
 
             accept_task = asyncio.create_task(service.accept_incoming_gifts())
             if test_mode:
-                log.warning("ТЕСТОВЫЙ РЕЖИМ: передаю один материал с anya")
+                log.warning("ТЕСТОВЫЙ РЕЖИМ: передаю по одному материалу с каждого донора")
                 await service.run_once(max_items=1, donor_names=donor_names)
             else:
                 log.info(
