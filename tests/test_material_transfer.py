@@ -70,8 +70,8 @@ def test_transfer_test_limit_stops_after_one_material():
             name="Костяная крошка", quantity=42, index=2
         ))]
 
-    async def transfer_one(donor_name, _donor, item_name, quantity, page, index):
-        transferred.append((donor_name, item_name, quantity, page, index))
+    async def transfer_one(donor_name, _donor, item_name, quantity):
+        transferred.append((donor_name, item_name, quantity))
 
     service._materials = materials
     service._transfer_one = transfer_one
@@ -81,7 +81,7 @@ def test_transfer_test_limit_stops_after_one_material():
     )
 
     assert count == 1
-    assert transferred == [("anya", "Грязная вода", 4, 1, 1)]
+    assert transferred == [("anya", "Грязная вода", 4)]
 
 
 
