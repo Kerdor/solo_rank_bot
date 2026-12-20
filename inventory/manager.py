@@ -44,6 +44,61 @@ class InventoryManager:
             raise InventoryError("Игра не вернула список после выбора категории")
         return result
 
+    async def list_category_all(self, inventory_message):
+        """Возвращает все предметы категории с номером страницы и количеством в стеке.
+
+        Если игра сообщает о нескольких страницах, но пагинацию нельзя надёжно
+        разобрать или пройти, завершаемся ошибкой вместо тихой передачи только
+        первой страницы.
+        """
+        from inventory.parser import parse_inventory_page
+
+        result = []
+        current = inventory_message
+        page = parse_inventory_page(current.raw_text or "")
+        if page.page is None or page.pages is None:
+            if page.total_items is not None and page.total_items > len(page.items):
+                raise InventoryError(
+                    "В инвентаре несколько предметов, но номер страницы не распознан"
+                )
+            return [(1, item) for item in page.items]
+
+        if page.page < 1 or page.pages < page.page:
+            raise InventoryError("Игра вернула некорректный номер страницы инвентаря")
+
+        result.extend((page.page, item) for item in page.items)
+        while page.page < page.pages:
+            previous_page = page.page
+            previous_text = current.raw_text or ""
+            if not await self.chat.click(current, "➡️"):
+                raise InventoryError(
+                    f"Не найдена кнопка следующей страницы после {previous_page}"
+                )
+            expected_page = previous_page + 1
+            updated = await self.chat.wait(
+                lambda msg: (
+                    is_inventory_list(msg)
+                    and parse_inventory_page(msg.raw_text or "").page == expected_page
+                ),
+                after_id=current.id,
+                allow_edit_id=current.id,
+                previous_text=previous_text,
+            )
+            if updated is None:
+                raise InventoryError(
+                    f"Не удалось открыть страницу материалов {expected_page}"
+                )
+            current = updated
+            page = parse_inventory_page(current.raw_text or "")
+            result.extend((page.page, item) for item in page.items)
+
+        if page.total_items is not None and len(result) < page.total_items:
+            raise InventoryError(
+                f"Разобрано {len(result)} предметов из {page.total_items}; "
+                "передачу нельзя продолжать с неполным списком"
+            )
+        return result
+
     async def open_item(self, inventory_message, index: int):
         page = parse_inventory_page(inventory_message.raw_text or "")
         if not any(item.index == index for item in page.items):
