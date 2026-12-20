@@ -42,8 +42,11 @@ class GameChat:
         self.inbox: asyncio.Queue = asyncio.Queue()
         self.trade_inbox: asyncio.Queue = asyncio.Queue()
         self.trade_active = False
+        self.trade_requested = asyncio.Event()
         self.trade_finished = asyncio.Event()
         self.trade_finished.set()
+        # Один аккаунт не может одновременно проходить данж и выполнять торговые клики.
+        self.activity_lock = asyncio.Lock()
         self.daily_requested = asyncio.Event()
         self._action_times = deque()     # когда были последние действия (для потолка в минуту)
         self._last_action = 0.0
