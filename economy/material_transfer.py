@@ -244,17 +244,11 @@ class MaterialTransferService:
                 f"{PRIMARY_ACCOUNT}: не удалось принять подарок «{item_name}»; pending сохранён"
             )
 
-        completion_tasks = {
-            asyncio.create_task(donor.wait_trade(_is_completed, timeout=COMPLETION_TIMEOUT)),
-            asyncio.create_task(self.primary.wait_trade(_is_completed, timeout=COMPLETION_TIMEOUT)),
-        }
-        done, pending_tasks = await asyncio.wait(
-            completion_tasks, timeout=COMPLETION_TIMEOUT,
-            return_when=asyncio.FIRST_COMPLETED,
+        completion_results = await asyncio.gather(
+            donor.wait_trade(_is_completed, timeout=COMPLETION_TIMEOUT),
+            self.primary.wait_trade(_is_completed, timeout=COMPLETION_TIMEOUT),
         )
-        for task in pending_tasks:
-            task.cancel()
-        if not any(task.result() is not None for task in done):
+        if not any(result is not None for result in completion_results):
             raise MaterialTransferError(
                 f"Не получено подтверждение completed для «{item_name}»; "
                 "pending сохранён, повторять сделку автоматически нельзя"
@@ -276,7 +270,7 @@ async def hourly_material_transfer_scheduler(chats: dict[str, object]) -> None:
         name: chats[name] for name in required if name in chats
     }
     if PRIMARY_ACCOUNT not in participants or not ({"anya", "lex"} & participants.keys()):
-        log.warning("перенос материалов отключён: нужны kerдор и хотя бы один донор anya/lex")
+        log.warning("перенос материалов отключён: нужны kerdor и хотя бы один донор anya/lex")
         return
 
     service = MaterialTransferService(chats)
