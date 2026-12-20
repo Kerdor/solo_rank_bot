@@ -1,0 +1,75 @@
+"""Автоматический скан и перехват нестабильных разломов для основного аккаунта."""
+
+import asyncio
+
+from telethon import events
+from telethon.errors import BotResponseTimeoutError
+
+from telegram.buttons import find_button
+
+
+RIFT_MARKER = "нестабильный разлом"
+
+
+def _is_rift_message(text: str) -> bool:
+    return RIFT_MARKER in (text or "").casefold()
+
+
+class RiftInterceptor:
+    """Слушает новые сообщения и их правки во всех чатах только аккаунтом kerdor."""
+
+    def __init__(self, chat):
+        self.chat = chat
+        self._handled: set[tuple[int, int, str]] = set()
+        self._lock = asyncio.Lock()
+        chat.client.add_event_handler(
+            self._on_new_message, events.NewMessage(incoming=True)
+        )
+        chat.client.add_event_handler(
+            self._on_message_edited, events.MessageEdited(incoming=True)
+        )
+        chat.log.info("автоперехват разломов включён")
+
+    async def _click_stage(self, event, stage: str, button_label: str) -> None:
+        message = event.message
+        if not _is_rift_message(message.raw_text or ""):
+            return
+
+        try:
+            await message.get_buttons()
+        except Exception:
+            pass
+
+        button = find_button(message, button_label)
+        if button is None:
+            return
+
+        key = (int(event.chat_id), int(message.id), stage)
+        async with self._lock:
+            if key in self._handled:
+                return
+            self._handled.add(key)
+
+        try:
+            # Срочное действие: не используем обычную задержку между игровыми
+            # командами, иначе можно проиграть гонку за перехват.
+            try:
+                await self.chat._with_flood(button.click)
+            except BotResponseTimeoutError:
+                pass  # callback мог сработать, даже если игра не прислала ответ
+            self.chat.log.info(
+                "разлом #%s: нажата кнопка «%s» в стадии %s",
+                message.id, button.text, stage,
+            )
+        except Exception:
+            self._handled.discard(key)
+            self.chat.log.exception(
+                "не удалось нажать «%s» для разлома #%s",
+                button_label, message.id,
+            )
+
+    async def _on_new_message(self, event):
+        await self._click_stage(event, "scan", "Сканировать ядро")
+
+    async def _on_message_edited(self, event):
+        await self._click_stage(event, "intercept", "Перехватить")
