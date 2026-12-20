@@ -84,10 +84,10 @@ async def main():
         test_mode = os.getenv("MATERIAL_TRANSFER_TEST_MODE", "").strip().lower() in {
             "1", "true", "yes", "on"
         }
-        donor_names = ("anya",) if test_mode else ("anya", "lex")
-        startup_accounts = ("kerdor",) + tuple(
-            name for name in donor_names if name in chat_map
+        donor_names = tuple(
+            name for name in ("anya", "lex") if name in chat_map
         )
+        startup_accounts = ("kerdor",) + donor_names
         log.info("проверяю активные данжи перед стартовой передачей")
         for name in startup_accounts:
             await wait_for_existing_dungeon(chat_map[name])
