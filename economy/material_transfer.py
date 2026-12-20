@@ -27,57 +27,6 @@ def _button(msg, label: str) -> bool:
     return find_button(msg, label) is not None
 
 
-def _parse_trade_material_page(text: str):
-    """Разбирает отдельный экран выбора предмета в окне /trade."""
-    page_match = re.search(r"Страница:\s*(\d+)\s*/\s*(\d+)", text, re.IGNORECASE)
-    if not page_match:
-        return None
-
-    lines = text.splitlines()
-    items = []
-    for index, line in enumerate(lines):
-        match = re.match(r"^\s*(\d+)\\?\.\s+\*\*(.+?)\*\*", line)
-        if not match:
-            continue
-        quantity = None
-        for detail in lines[index + 1:index + 3]:
-            quantity_match = re.search(
-                r"В наличии:\s*(\d+)\s*шт\.?", detail, re.IGNORECASE
-            )
-            if quantity_match:
-                quantity = int(quantity_match.group(1))
-                break
-        items.append({
-            "index": int(match.group(1)),
-            "name": match.group(2).strip(),
-            "quantity": quantity,
-        })
-
-    return {
-        "page": int(page_match.group(1)),
-        "pages": int(page_match.group(2)),
-        "items": items,
-    }
-
-
-def _first_available_material(page: dict) -> dict | None:
-    """Берёт только предмет №1: после передачи список сдвигается вверх."""
-    if not page["items"]:
-        return None
-
-    item = page["items"][0]
-    if item["index"] != 1:
-        raise MaterialTransferError(
-            "Первый материал в меню сделки имеет неожиданный номер "
-            f"{item['index']}, ожидался 1"
-        )
-    if item["quantity"] is None:
-        raise MaterialTransferError(
-            f"Не удалось определить количество материала «{item['name']}»"
-        )
-    return item if item["quantity"] > 0 else None
-
-
 def _is_trade_material_selection(msg) -> bool:
     text = getattr(msg, "raw_text", None) or ""
     return (
