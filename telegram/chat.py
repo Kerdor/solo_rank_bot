@@ -273,6 +273,7 @@ class GameChat:
                 is_expected_edit = (
                     allow_edit_id is not None
                     and msg.id == allow_edit_id
+                    and (msg.raw_text or "") != (previous_text or "")
                 )
                 if not is_expected_edit:
                     self.log.debug("игнорирую старое сообщение #%s (ожидаю ID > %s)",
@@ -303,7 +304,6 @@ class GameChat:
                 is_expected_edit = (
                     allow_edit_id is not None
                     and msg.id == allow_edit_id
-                    and (msg.raw_text or "") != (previous_text or "")
                 )
                 if not is_expected_edit:
                     continue
