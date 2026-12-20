@@ -5,6 +5,8 @@ import json
 import time
 from pathlib import Path
 
+from config import log
+
 from economy.accounts import PRIMARY_ACCOUNT, trade_username
 from inventory.parser import is_inventory_list, parse_inventory_page
 from telegram.buttons import find_button
@@ -13,6 +15,7 @@ from telegram.buttons import find_button
 STATE_PATH = Path("material_transfer_state.json")
 TRADE_TIMEOUT = 90
 COMPLETION_TIMEOUT = 75
+TRANSFER_INTERVAL = 60 * 60
 
 
 class MaterialTransferError(RuntimeError):
@@ -264,3 +267,44 @@ class MaterialTransferService:
         }
         _write_state(state)
         donor.log.info("материал передан и принят: %s x%s", item_name, quantity)
+
+
+async def hourly_material_transfer_scheduler(chats: dict[str, object]) -> None:
+    """Запускает перенос раз в час, только пока все участники находятся в данжах."""
+    required = {PRIMARY_ACCOUNT, "anya", "lex"}
+    participants = {
+        name: chats[name] for name in required if name in chats
+    }
+    if PRIMARY_ACCOUNT not in participants or not ({"anya", "lex"} & participants.keys()):
+        log.warning("перенос материалов отключён: нужны kerдор и хотя бы один донор anya/lex")
+        return
+
+    service = MaterialTransferService(chats)
+    loop = asyncio.get_running_loop()
+    next_run = loop.time()
+
+    while True:
+        await asyncio.sleep(max(0, next_run - loop.time()))
+        while not all(
+            getattr(chat, "dungeon_until", 0.0) > time.monotonic()
+            for chat in participants.values()
+        ):
+            await asyncio.sleep(30)
+
+        for chat in participants.values():
+            chat.trade_active = True
+            chat.trade_finished.clear()
+            while not chat.trade_inbox.empty():
+                chat.trade_inbox.get_nowait()
+
+        try:
+            log.info("начинаю плановую передачу материалов на %s", PRIMARY_ACCOUNT)
+            await service.run_once()
+        except Exception:
+            log.exception("автоматическая передача материалов остановлена")
+        finally:
+            for chat in participants.values():
+                chat.trade_active = False
+                chat.trade_finished.set()
+
+        next_run = loop.time() + TRANSFER_INTERVAL
