@@ -18,6 +18,12 @@ from telegram.capture import MessageCapture
 from inventory.manager import InventoryManager
 
 
+def _is_trade_notification(text: str) -> bool:
+    """Торговые уведомления нельзя передавать обработчику данжей."""
+    normalized = norm(text or "")
+    return "trade завершен" in normalized or "trade completed" in normalized
+
+
 class _TaggedLogger(logging.LoggerAdapter):
     def process(self, msg, kwargs):
         return f"[{self.extra['name']}] {msg}", kwargs
@@ -80,7 +86,8 @@ class GameChat:
             self.trade_inbox.put_nowait(msg)
             if classify(event.raw_text or "") == "report":
                 self.inbox.put_nowait(msg)
-        else:
+        elif not _is_trade_notification(event.raw_text or ""):
+            # Позднее подтверждение сделки не должно ломать следующий цикл данжа.
             self.inbox.put_nowait(msg)
 
     async def _on_toggle(self, event):
