@@ -55,7 +55,7 @@ class GameChat:
         client.add_event_handler(
             self._on_dungeons_menu, events.NewMessage(chats="me", pattern=r"(?i)^/dungeons$"))
         client.add_event_handler(
-            self._on_dungeon_command, events.NewMessage(chats="me", pattern=r"(?i)^/dungeon(?:\\s+.*)?$"))
+            self._on_dungeon_command, events.NewMessage(chats="me", pattern=r"(?i)^/dungeon(?:\s+.*)?$"))
 
     # ---- события ----
     async def _on_game_message(self, event):
