@@ -1,6 +1,5 @@
+import asyncio
 from types import SimpleNamespace
-
-import pytest
 
 from economy.material_transfer import _is_completed
 from inventory.manager import InventoryManager
@@ -33,13 +32,12 @@ class FakeChat:
         return self.second_page
 
 
-@pytest.mark.asyncio
-async def test_list_category_all_reads_every_page_and_keeps_page_indexes():
+def test_list_category_all_reads_every_page_and_keeps_page_indexes():
     first = _page(1, 2, "1. ⚪ [E] Грязная вода x4 [Ур. 1+]")
     second = _page(2, 2, "1. ⚪ [E] Костяная крошка x42 [Ур. 1+]")
     chat = FakeChat(second)
 
-    result = await InventoryManager(chat).list_category_all(first)
+    result = asyncio.run(InventoryManager(chat).list_category_all(first))
 
     assert [(page, item.name, item.quantity) for page, item in result] == [
         (1, "Грязная вода", 4),
