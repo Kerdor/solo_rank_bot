@@ -17,6 +17,16 @@ def _is_rift_message(text: str) -> bool:
     return RIFT_MARKER in normalized and RIFT_SIGNATURE_PROMPT in normalized
 
 
+def _find_only_button(message):
+    """Возвращает кнопку, только если на сообщении ровно одна inline-кнопка."""
+    buttons = [
+        button
+        for row in (getattr(message, "buttons", None) or [])
+        for button in row
+    ]
+    return buttons[0] if len(buttons) == 1 else None
+
+
 class RiftInterceptor:
     """Слушает новые сообщения и их правки во всех чатах только аккаунтом kerdor."""
 
@@ -32,7 +42,9 @@ class RiftInterceptor:
         )
         chat.log.info("автоперехват разломов включён")
 
-    async def _click_stage(self, event, stage: str, button_label: str) -> None:
+    async def _click_stage(
+        self, event, stage: str, button_label: str | None
+    ) -> None:
         message = event.message
         if not _is_rift_message(message.raw_text or ""):
             return
@@ -42,9 +54,18 @@ class RiftInterceptor:
         except Exception:
             pass
 
-        button = find_button(message, button_label)
-        if button is None:
-            return
+        if button_label is None:
+            button = _find_only_button(message)
+            if button is None:
+                self.chat.log.warning(
+                    "разлом #%s: ожидалась ровно одна кнопка для стадии %s",
+                    message.id, stage,
+                )
+                return
+        else:
+            button = find_button(message, button_label)
+            if button is None:
+                return
 
         key = (int(event.chat_id), int(message.id), stage)
         async with self._lock:
@@ -74,4 +95,6 @@ class RiftInterceptor:
         await self._click_stage(event, "scan", "Сканировать ядро")
 
     async def _on_message_edited(self, event):
-        await self._click_stage(event, "intercept", "Перехватить")
+        # После сканирования игра оставляет на сообщении одну кнопку перехвата.
+        # Не привязываемся к её подписи, но не нажимаем при неоднозначности.
+        await self._click_stage(event, "intercept", None)
