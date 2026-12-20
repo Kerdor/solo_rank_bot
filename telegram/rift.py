@@ -17,6 +17,11 @@ def _is_rift_message(text: str) -> bool:
     return RIFT_MARKER in normalized and RIFT_SIGNATURE_PROMPT in normalized
 
 
+def _is_tracked_rift_update(chat_id: int, message_id: int, scanned) -> bool:
+    """Проверяет, что редактируется сообщение, в котором бот запускал сканирование."""
+    return (int(chat_id), int(message_id)) in scanned
+
+
 def _find_only_button(message):
     """Возвращает кнопку, только если на сообщении ровно одна inline-кнопка."""
     buttons = [
@@ -55,7 +60,7 @@ class RiftInterceptor:
         if stage == "scan":
             if not _is_rift_message(message.raw_text or ""):
                 return
-        elif message_key not in self._scanned:
+        elif not _is_tracked_rift_update(*message_key, self._scanned):
             # Отредактированное сообщение уже не содержит исходный текст разлома.
             # Реагируем только на то сообщение, где сами запустили сканирование.
             return
