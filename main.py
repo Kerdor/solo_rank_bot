@@ -10,7 +10,7 @@ from config import (ACCOUNTS, API_HASH, API_ID, BOT_USERNAME, RETRY_DELAY,
                     RUN_DAILY_ON_START, START_STAGGER, log)
 from daily.runner import run_daily
 from daily.state import is_completed_today, mark_completed, utc_today
-from dungeon.cycle import run_cycle
+from dungeon.cycle import run_cycle, wait_for_existing_dungeon
 from dungeon.database import DungeonDatabase
 from dungeon.targets import DungeonTargets
 from economy.material_transfer import hourly_material_transfer_scheduler
@@ -72,14 +72,31 @@ async def main():
         ))
         log.info("[%s] вошёл", acc["name"])
 
-    tasks = [
+    chat_map = {chat.name: chat for chat in chats}
+    transfer_enabled = "kerdor" in chat_map and any(
+        name in chat_map for name in ("anya", "lex")
+    )
+
+    if transfer_enabled:
+        test_mode = os.getenv("MATERIAL_TRANSFER_TEST_MODE", "").strip().lower() in {
+            "1", "true", "yes", "on"
+        }
+        donor_names = ("anya",) if test_mode else ("anya", "lex")
+        startup_accounts = ("kerdor",) + tuple(
+            name for name in donor_names if name in chat_map
+        )
+        log.info("проверяю активные данжи перед стартовой передачей")
+        for name in startup_accounts:
+            await wait_for_existing_dungeon(chat_map[name])
+
+    # Планировщик запускается первым и блокирует аккаунты до старта их обычных циклов.
+    tasks = []
+    if transfer_enabled:
+        tasks.append(hourly_material_transfer_scheduler(chat_map))
+    tasks.extend(
         account_loop(chat, i * random.uniform(*START_STAGGER))
         for i, chat in enumerate(chats)
-    ]
-    if any(chat.name == "kerdor" for chat in chats) and any(
-        chat.name in {"anya", "lex"} for chat in chats
-    ):
-        tasks.append(hourly_material_transfer_scheduler({chat.name: chat for chat in chats}))
+    )
     await asyncio.gather(*tasks)
 
 
