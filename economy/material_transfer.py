@@ -307,16 +307,26 @@ class MaterialTransferService:
 
 async def hourly_material_transfer_scheduler(chats: dict[str, object]) -> None:
     """Запускает перенос раз в час, только пока все участники находятся в данжах."""
-    required = {PRIMARY_ACCOUNT, "anya", "lex"}
+    test_mode = (
+        os.getenv("MATERIAL_TRANSFER_TEST_MODE", "").strip().lower()
+        in {"1", "true", "yes", "on"}
+    )
+    if test_mode:
+        if PRIMARY_ACCOUNT not in chats or "anya" not in chats:
+            log.warning("тестовый перенос отключён: нужны подключённые kerdor и anya")
+            return
+        participant_names = {PRIMARY_ACCOUNT, "anya"}
+    else:
+        participant_names = {PRIMARY_ACCOUNT, "anya", "lex"}
+
     participants = {
-        name: chats[name] for name in required if name in chats
+        name: chats[name] for name in participant_names if name in chats
     }
     if PRIMARY_ACCOUNT not in participants or not ({"anya", "lex"} & participants.keys()):
         log.warning("перенос материалов отключён: нужны kerdor и хотя бы один донор anya/lex")
         return
 
     service = MaterialTransferService(chats)
-    test_mode = os.getenv("MATERIAL_TRANSFER_TEST_MODE", "").strip().lower() in {"1", "true", "yes", "on"}
     loop = asyncio.get_running_loop()
     next_run = loop.time()
 
