@@ -13,6 +13,7 @@ from daily.state import is_completed_today, mark_completed, utc_today
 from dungeon.cycle import run_cycle
 from dungeon.database import DungeonDatabase
 from dungeon.targets import DungeonTargets
+from economy.material_transfer import hourly_material_transfer_scheduler
 from telegram.chat import GameChat
 
 
@@ -29,6 +30,8 @@ async def account_loop(chat: GameChat, delay: float):
         chat.daily_requested.set()
     chat.log.info("работаю; режим истощения: %s", "вкл" if chat.allow_exhausted else "выкл")
     while True:
+        while chat.trade_active:
+            await chat.trade_finished.wait()
         if chat.daily_requested.is_set():
             chat.daily_requested.clear()
             if is_completed_today(chat.name):
@@ -64,10 +67,15 @@ async def main():
         ))
         log.info("[%s] вошёл", acc["name"])
 
-    await asyncio.gather(*(
+    tasks = [
         account_loop(chat, i * random.uniform(*START_STAGGER))
         for i, chat in enumerate(chats)
-    ))
+    ]
+    if any(chat.name == "kerdor" for chat in chats) and any(
+        chat.name in {"anya", "lex"} for chat in chats
+    ):
+        tasks.append(hourly_material_transfer_scheduler({chat.name: chat for chat in chats}))
+    await asyncio.gather(*tasks)
 
 
 if __name__ == "__main__":
