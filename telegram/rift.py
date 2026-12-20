@@ -9,10 +9,12 @@ from telegram.buttons import find_button
 
 
 RIFT_MARKER = "нестабильный разлом"
+RIFT_SIGNATURE_PROMPT = "у охотников есть 7 минут, чтобы зафиксировать его сигнатуру"
 
 
 def _is_rift_message(text: str) -> bool:
-    return RIFT_MARKER in (text or "").casefold()
+    normalized = (text or "").casefold()
+    return RIFT_MARKER in normalized and RIFT_SIGNATURE_PROMPT in normalized
 
 
 class RiftInterceptor:
