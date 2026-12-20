@@ -68,6 +68,46 @@ async def find_open_radar(chat):
     return None
 
 
+async def wait_for_existing_dungeon(chat) -> bool:
+    """На старте проверяет текущий данж, не начиная новый."""
+    while True:
+        await chat.send("/dungeon")
+        msg = await chat.wait(timeout=RESPONSE_TIMEOUT)
+        if msg is None:
+            chat.log.warning("стартовая проверка: /dungeon не ответил; повторяю")
+            await asyncio.sleep(RETRY_DELAY)
+            continue
+
+        kind = classify(msg.raw_text or "")
+        if kind in {"radar", "radar_open", "low_hp", "low_energy"}:
+            chat.log.info("стартовая проверка: активного данжа нет, новый не запускаю")
+            return False
+
+        if kind == "report":
+            chat.dungeon_until = 0.0
+            _record_report(chat, msg)
+            return True
+
+        if kind in {"already_in_dungeon", "started"}:
+            if kind == "started":
+                eta = parse_eta_minutes(msg.raw_text or "") or DEFAULT_DUNGEON_ETA_MINUTES
+                timeout = eta * 60 + REPORT_EXTRA_WAIT
+            else:
+                timeout = STALE_DUNGEON_WAIT + REPORT_EXTRA_WAIT
+            chat.log.info("на старте аккаунт уже в данже — жду отчёт")
+            if await wait_report(chat, timeout):
+                return True
+            chat.log.warning("отчёт пока не пришёл; повторно проверяю состояние данжа")
+            continue
+
+        chat.log.warning(
+            "стартовая проверка: не удалось определить состояние (%s); "
+            "торговлю пока не начинаю",
+            (msg.raw_text or "").replace("\n", " ")[:180],
+        )
+        await asyncio.sleep(RETRY_DELAY)
+
+
 async def run_cycle(chat) -> bool:
     """True — заход обработан штатно (можно идти дальше), False — что-то пошло не так (пауза)."""
     if await wait_running_dungeon(chat):

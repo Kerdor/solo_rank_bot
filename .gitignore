@@ -36,3 +36,7 @@ team_resources.json.*.tmp
 
 # Автоматическая выгрузка сообщений и кнопок игры (локальные диагностические данные)
 debug_capture/
+
+# Незавершённые и завершённые автоматические передачи материалов
+material_transfer_state.json
+material_transfer_state.json.tmp

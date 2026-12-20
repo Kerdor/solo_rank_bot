@@ -20,11 +20,17 @@ class InventoryManager:
 
     def __init__(self, chat):
         self.chat = chat
+        self.trade_mode = False
+
+    async def _wait(self, *args, **kwargs):
+        if self.trade_mode:
+            return await self.chat.wait_trade(*args, **kwargs)
+        return await self.chat.wait(*args, **kwargs)
 
     async def open(self):
         """Открывает главный экран инвентаря; категорию выбирает отдельный метод."""
         await self.chat.send("/inventory")
-        result = await self.chat.wait(is_inventory_home)
+        result = await self._wait(is_inventory_home)
         if result is None:
             raise InventoryError("Игра не открыла главный экран инвентаря после /inventory")
         return result
@@ -39,9 +45,64 @@ class InventoryManager:
         if not clicked:
             raise InventoryError(f"Не найдена кнопка категории: {labels[0]}")
 
-        result = await self.chat.wait(is_inventory_list)
+        result = await self._wait(is_inventory_list)
         if result is None:
             raise InventoryError("Игра не вернула список после выбора категории")
+        return result
+
+    async def list_category_all(self, inventory_message):
+        """Возвращает все предметы категории с номером страницы и количеством в стеке.
+
+        Если игра сообщает о нескольких страницах, но пагинацию нельзя надёжно
+        разобрать или пройти, завершаемся ошибкой вместо тихой передачи только
+        первой страницы.
+        """
+        from inventory.parser import parse_inventory_page
+
+        result = []
+        current = inventory_message
+        page = parse_inventory_page(current.raw_text or "")
+        if page.page is None or page.pages is None:
+            if page.total_items is not None and page.total_items > len(page.items):
+                raise InventoryError(
+                    "В инвентаре несколько предметов, но номер страницы не распознан"
+                )
+            return [(1, item) for item in page.items]
+
+        if page.page < 1 or page.pages < page.page:
+            raise InventoryError("Игра вернула некорректный номер страницы инвентаря")
+
+        result.extend((page.page, item) for item in page.items)
+        while page.page < page.pages:
+            previous_page = page.page
+            previous_text = current.raw_text or ""
+            if not await self.chat.click(current, "➡️"):
+                raise InventoryError(
+                    f"Не найдена кнопка следующей страницы после {previous_page}"
+                )
+            expected_page = previous_page + 1
+            updated = await self._wait(
+                lambda msg: (
+                    is_inventory_list(msg)
+                    and parse_inventory_page(msg.raw_text or "").page == expected_page
+                ),
+                after_id=current.id,
+                allow_edit_id=current.id,
+                previous_text=previous_text,
+            )
+            if updated is None:
+                raise InventoryError(
+                    f"Не удалось открыть страницу материалов {expected_page}"
+                )
+            current = updated
+            page = parse_inventory_page(current.raw_text or "")
+            result.extend((page.page, item) for item in page.items)
+
+        if page.total_items is not None and len(result) < page.total_items:
+            raise InventoryError(
+                f"Разобрано {len(result)} предметов из {page.total_items}; "
+                "передачу нельзя продолжать с неполным списком"
+            )
         return result
 
     async def open_item(self, inventory_message, index: int):
@@ -52,7 +113,7 @@ class InventoryManager:
         if not await self.chat.click(inventory_message, str(index)):
             raise InventoryError(f"Не удалось открыть предмет №{index}")
 
-        card = await self.chat.wait(is_item_card)
+        card = await self._wait(is_item_card)
         if card is None:
             raise InventoryError("Игра не вернула карточку предмета")
         parsed = parse_item_card(card)
@@ -91,7 +152,7 @@ class InventoryManager:
                 raise InventoryError(f"В карточке нет действия «{action}»")
             if not await self.chat.click(card_message, action):
                 raise InventoryError(f"Не удалось нажать «{action}»")
-            result = await self.chat.wait(
+            result = await self._wait(
                 lambda msg: is_item_card(msg) or is_inventory_list(msg),
                 after_id=card_message.id,
                 allow_edit_id=card_message.id,
@@ -128,7 +189,7 @@ class InventoryManager:
         if not await self.chat.click(card_message, action):
             raise InventoryError(f"Не удалось нажать «{action}»")
 
-        result = await self.chat.wait(
+        result = await self._wait(
             lambda msg: is_item_card(msg) or is_inventory_list(msg),
             after_id=card_message.id,
             allow_edit_id=card_message.id,
@@ -166,7 +227,7 @@ class InventoryManager:
 
             if not await self.chat.click(candidate_card, "🔙 Назад"):
                 raise InventoryError("Не удалось вернуться к списку предметов для проверки")
-            result = await self.chat.wait(
+            result = await self._wait(
                 is_inventory_list,
                 after_id=candidate_card.id,
                 allow_edit_id=candidate_card.id,
@@ -187,8 +248,8 @@ class InventoryManager:
         if not await self.chat.click(card_message, action):
             raise InventoryError(f"Не удалось нажать «{action}»")
         if expected is None:
-            return await self.chat.wait()
-        result = await self.chat.wait(expected)
+            return await self._wait()
+        result = await self._wait(expected)
         if result is None:
             raise InventoryError(f"Не получено ожидаемое подтверждение после «{action}»")
         return result

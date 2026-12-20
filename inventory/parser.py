@@ -22,6 +22,7 @@ _CATEGORY_LABELS = {
 }
 
 _ITEM_LINE = re.compile(r"^\s*(\d+)\.\s*(.*?)\s*$")
+_QUANTITY = re.compile(r"\s+x(\d+)\b", re.IGNORECASE)
 _POWER = re.compile(r"\bGS\s*(\d+)", re.IGNORECASE)
 _LEVEL = re.compile(r"\[Ур\.\s*([^\]]+)\]")
 _BONUS = re.compile(r"([А-ЯЁA-Za-z][А-ЯЁа-яёA-Za-z ]*?)\s*([+-]\d+)")
@@ -44,6 +45,7 @@ def _clean_item_name(label: str) -> str:
     name = re.sub(r"\s*\|\s*экипировано\b", "", name, flags=re.IGNORECASE)
     name = re.sub(r"\s*\|\s*GS\s*\d+.*$", "", name, flags=re.IGNORECASE)
     name = re.sub(r"\s*\[Ур\.\s*[^\]]+\]", "", name)
+    name = _QUANTITY.sub("", name)
     return name.strip(" |")
 
 
@@ -65,6 +67,7 @@ def parse_inventory_page(text: str) -> InventoryPage:
         rank_match = re.search(r"\[([A-Z])\]", raw_label)
         power_match = _POWER.search(raw_label)
         level_match = _LEVEL.search(raw_label)
+        quantity_match = _QUANTITY.search(raw_label)
         items.append(InventoryItem(
             index=index,
             name=name,
@@ -73,6 +76,7 @@ def parse_inventory_page(text: str) -> InventoryPage:
             equipped=bool(re.search(r"\|\s*экипировано\b", raw_label, re.IGNORECASE)),
             power=int(power_match.group(1)) if power_match else None,
             required_level=level_match.group(1) if level_match else None,
+            quantity=int(quantity_match.group(1)) if quantity_match else None,
         ))
 
     return InventoryPage(

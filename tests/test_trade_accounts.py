@@ -30,5 +30,5 @@ def test_validation_requires_primary_and_all_connected_accounts():
     validate_trade_accounts(["kerdor", "anya", "lex"])
     with pytest.raises(ValueError, match="не подключён"):
         validate_trade_accounts(["anya", "lex"])
-    with pytest.raises(ValueError, match="не заданы Telegram-теги"):
+    with pytest.raises(ValueError, match="Не заданы Telegram-теги"):
         validate_trade_accounts(["kerdor", "anya", "other"])
