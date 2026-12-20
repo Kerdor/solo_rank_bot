@@ -21,11 +21,12 @@ _CATEGORY_LABELS = {
     InventoryCategory.MATERIAL: ("Материалы",),
 }
 
-_ITEM_LINE = re.compile(r"^\\s*(\\d+)\\.\\s*(.*?)\\s*$")
-_QUANTITY = re.compile(r"\\s+x(\\d+)\\b", re.IGNORECASE)
-_POWER = re.compile(r"\\bGS\\s*(\\d+)", re.IGNORECASE)
-_LEVEL = re.compile(r"\\[Ур\\.\\s*([^\\]]+)\\]")
-_BONUS = re.compile(r"([А-ЯЁA-Za-z][А-ЯЁа-яёA-Za-z ]*?)\\s*([+-]\\d+)")
+_ITEM_LINE = re.compile(r"^\s*(\d+)\.\s*(.*?)\s*$")
+_QUANTITY = re.compile(r"\s+x(\d+)\b", re.IGNORECASE)
+_QUANTITY = re.compile(r"\s+x(\d+)\b", re.IGNORECASE)
+_POWER = re.compile(r"\bGS\s*(\d+)", re.IGNORECASE)
+_LEVEL = re.compile(r"\[Ур\.\s*([^\]]+)\]")
+_BONUS = re.compile(r"([А-ЯЁA-Za-z][А-ЯЁа-яёA-Za-z ]*?)\s*([+-]\d+)")
 _UUID = re.compile(
     r"(?i)(?<![0-9a-f])([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?![0-9a-f])"
 )
@@ -40,20 +41,20 @@ def category_button_labels(category: InventoryCategory | str) -> tuple[str, ...]
 
 
 def _clean_item_name(label: str) -> str:
-    name = re.sub(r"^(?:⚪|🟢|🔵|🟣|🟠|🔴)\\s*\\[[^\\]]+\\]\\s*", "", label)
-    name = re.sub(r"^(?:⚔️?|🛡|💍|🧪|🧩)\\s*", "", name)
-    name = re.sub(r"\\s*\\|\\s*экипировано\\b", "", name, flags=re.IGNORECASE)
-    name = re.sub(r"\\s*\\|\\s*GS\\s*\\d+.*$", "", name, flags=re.IGNORECASE)
-    name = re.sub(r"\\s*\\[Ур\\.\\s*[^\\]]+\\]", "", name)
+    name = re.sub(r"^(?:⚪|🟢|🔵|🟣|🟠|🔴)\s*\[[^\]]+\]\s*", "", label)
+    name = re.sub(r"^(?:⚔️?|🛡|💍|🧪|🧩)\s*", "", name)
+    name = re.sub(r"\s*\|\s*экипировано\b", "", name, flags=re.IGNORECASE)
+    name = re.sub(r"\s*\|\s*GS\s*\d+.*$", "", name, flags=re.IGNORECASE)
+    name = re.sub(r"\s*\[Ур\.\s*[^\]]+\]", "", name)
     name = _QUANTITY.sub("", name)
     return name.strip(" |")
 
 
 def parse_inventory_page(text: str) -> InventoryPage:
     """Разбирает список предметов; индексы соответствуют цифровым кнопкам игры."""
-    category_match = re.search(r"Категория:\\s*([^\\n]+)", text, re.IGNORECASE)
-    total_match = re.search(r"Всего предметов:\\s*(\\d+)", text, re.IGNORECASE)
-    page_match = re.search(r"Страница:\\s*(\\d+)\\s*/\\s*(\\d+)", text, re.IGNORECASE)
+    category_match = re.search(r"Категория:\s*([^\n]+)", text, re.IGNORECASE)
+    total_match = re.search(r"Всего предметов:\s*(\d+)", text, re.IGNORECASE)
+    page_match = re.search(r"Страница:\s*(\d+)\s*/\s*(\d+)", text, re.IGNORECASE)
 
     items = []
     for line in text.splitlines():
@@ -64,7 +65,7 @@ def parse_inventory_page(text: str) -> InventoryPage:
         name = _clean_item_name(raw_label)
         if not name:
             continue
-        rank_match = re.search(r"\\[([A-Z])\\]", raw_label)
+        rank_match = re.search(r"\[([A-Z])\]", raw_label)
         power_match = _POWER.search(raw_label)
         level_match = _LEVEL.search(raw_label)
         quantity_match = _QUANTITY.search(raw_label)
@@ -73,7 +74,7 @@ def parse_inventory_page(text: str) -> InventoryPage:
             name=name,
             raw_label=raw_label,
             rank=rank_match.group(1) if rank_match else None,
-            equipped=bool(re.search(r"\\|\\s*экипировано\\b", raw_label, re.IGNORECASE)),
+            equipped=bool(re.search(r"\|\s*экипировано\b", raw_label, re.IGNORECASE)),
             power=int(power_match.group(1)) if power_match else None,
             required_level=level_match.group(1) if level_match else None,
             quantity=int(quantity_match.group(1)) if quantity_match else None,
@@ -145,16 +146,16 @@ def parse_item_card(msg) -> ItemCard:
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     name = lines[0] if lines else ""
 
-    rarity_match = re.search(r"Редкость:\\s*([^|\\n]+)", text, re.IGNORECASE)
-    type_match = re.search(r"Тип:\\s*([^|\\n]+)", text, re.IGNORECASE)
-    rank_match = re.search(r"Ранг:\\s*([^|\\n]+)", text, re.IGNORECASE)
-    level_match = re.search(r"Требуемый уровень:\\s*([^|\\n]+)", text, re.IGNORECASE)
-    status_match = re.search(r"Статус:\\s*([^\\n]+)", text, re.IGNORECASE)
+    rarity_match = re.search(r"Редкость:\s*([^|\n]+)", text, re.IGNORECASE)
+    type_match = re.search(r"Тип:\s*([^|\n]+)", text, re.IGNORECASE)
+    rank_match = re.search(r"Ранг:\s*([^|\n]+)", text, re.IGNORECASE)
+    level_match = re.search(r"Требуемый уровень:\s*([^|\n]+)", text, re.IGNORECASE)
+    status_match = re.search(r"Статус:\s*([^\n]+)", text, re.IGNORECASE)
 
-    enhancement_match = re.search(r"Заточка:\\s*([+-]?\\d+)", text, re.IGNORECASE)
-    power_match = re.search(r"Мощность:\\s*(\\d+)\\s*→\\s*(\\d+)", text, re.IGNORECASE)
-    durability_match = re.search(r"Прочность:\\s*(\\d+)\\s*/\\s*(\\d+)", text, re.IGNORECASE)
-    sell_match = re.search(r"Продажа Системе:\\s*(\\d+)\\s*g", text, re.IGNORECASE)
+    enhancement_match = re.search(r"Заточка:\s*([+-]?\d+)", text, re.IGNORECASE)
+    power_match = re.search(r"Мощность:\s*(\d+)\s*→\s*(\d+)", text, re.IGNORECASE)
+    durability_match = re.search(r"Прочность:\s*(\d+)\s*/\s*(\d+)", text, re.IGNORECASE)
+    sell_match = re.search(r"Продажа Системе:\s*(\d+)\s*g", text, re.IGNORECASE)
 
     actions = []
     for row in (getattr(msg, "buttons", None) or []):
