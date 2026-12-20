@@ -227,8 +227,21 @@ class MaterialTransferService:
                 timeout=TRADE_TIMEOUT,
             )
         )
-        if not await donor.click(send_screen, "Отправить предложение"):
+        try:
+            sent = await donor.click(send_screen, "Отправить предложение")
+        except Exception:
             incoming_task.cancel()
+            await asyncio.gather(incoming_task, return_exceptions=True)
+            # Результат callback неоднозначен: pending сохраняем для ручной проверки.
+            raise
+
+        if not sent:
+            incoming_task.cancel()
+            await asyncio.gather(incoming_task, return_exceptions=True)
+            # click() вернул False: callback не был нажат, предложение не отправлено.
+            state = _read_state()
+            state.pop("pending", None)
+            _write_state(state)
             raise MaterialTransferError(
                 f"{donor_name}: не удалось отправить предложение по «{item_name}»"
             )
