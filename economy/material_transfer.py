@@ -61,15 +61,21 @@ def _parse_trade_material_page(text: str):
 
 
 def _first_available_material(page: dict) -> dict | None:
-    """Возвращает первый материал с известным положительным количеством."""
-    for item in page["items"]:
-        if item["quantity"] is None:
-            raise MaterialTransferError(
-                f"Не удалось определить количество материала «{item['name']}»"
-            )
-        if item["quantity"] > 0:
-            return item
-    return None
+    """Берёт только предмет №1: после передачи список сдвигается вверх."""
+    if not page["items"]:
+        return None
+
+    item = page["items"][0]
+    if item["index"] != 1:
+        raise MaterialTransferError(
+            "Первый материал в меню сделки имеет неожиданный номер "
+            f"{item['index']}, ожидался 1"
+        )
+    if item["quantity"] is None:
+        raise MaterialTransferError(
+            f"Не удалось определить количество материала «{item['name']}»"
+        )
+    return item if item["quantity"] > 0 else None
 
 
 def _is_trade_material_selection(msg) -> bool:
@@ -202,45 +208,17 @@ class MaterialTransferService:
         return listing
 
     async def _find_available_material(self, donor_name: str, donor, listing):
-        """Ищет первый доступный материал, листая именно страницы меню сделки."""
-        while True:
-            current = _parse_trade_material_page(listing.raw_text or "")
-            if current is None:
-                raise MaterialTransferError(
-                    f"{donor_name}: не распознана пагинация списка материалов сделки"
-                )
-
-            selected = _first_available_material(current)
-            if selected is not None:
-                return listing, selected
-
-            if current["page"] >= current["pages"]:
-                return None, None
-
-            previous_page = current["page"]
-            previous_text = listing.raw_text or ""
-            if not await donor.click(listing, "➡️"):
-                raise MaterialTransferError(
-                    f"{donor_name}: нет кнопки следующей страницы материалов сделки"
-                )
-            listing = await donor.wait_trade(
-                lambda msg: (
-                    _is_trade_material_selection(msg)
-                    and (
-                        parsed := _parse_trade_material_page(msg.raw_text or "")
-                    ) is not None
-                    and parsed["page"] == previous_page + 1
-                ),
-                timeout=TRADE_TIMEOUT,
-                after_id=listing.id,
-                allow_edit_id=listing.id,
-                previous_text=previous_text,
+        """Берёт только предмет №1; после сделки следующий предмет сам станет первым."""
+        current = _parse_trade_material_page(listing.raw_text or "")
+        if current is None:
+            raise MaterialTransferError(
+                f"{donor_name}: не распознан список материалов сделки"
             )
-            if listing is None:
-                raise MaterialTransferError(
-                    f"{donor_name}: не открылась страница материалов сделки "
-                    f"{previous_page + 1}"
-                )
+
+        selected = _first_available_material(current)
+        if selected is None:
+            return None, None
+        return listing, selected
 
     async def _transfer_one(self, donor_name: str, donor) -> bool:
         listing = await self._open_trade_materials(donor_name, donor)
