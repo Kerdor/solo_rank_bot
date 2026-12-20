@@ -54,3 +54,31 @@ def test_completed_trade_confirmation_is_recognized():
 def test_unconfirmed_trade_message_is_not_treated_as_completed():
     message = SimpleNamespace(raw_text="Предложение отправлено, ожидается принятие")
     assert not _is_completed(message)
+
+
+
+def test_transfer_test_limit_stops_after_one_material():
+    from economy.material_transfer import MaterialTransferService
+
+    service = MaterialTransferService.__new__(MaterialTransferService)
+    item = SimpleNamespace(name="Грязная вода", quantity=4, index=1)
+    donor = SimpleNamespace()
+    transferred = []
+
+    async def materials(_donor):
+        return [(1, item), (1, SimpleNamespace(
+            name="Костяная крошка", quantity=42, index=2
+        ))]
+
+    async def transfer_one(donor_name, _donor, item_name, quantity, page, index):
+        transferred.append((donor_name, item_name, quantity, page, index))
+
+    service._materials = materials
+    service._transfer_one = transfer_one
+
+    count = asyncio.run(
+        service._transfer_all_from("anya", donor, max_items=1)
+    )
+
+    assert count == 1
+    assert transferred == [("anya", "Грязная вода", 4, 1, 1)]
