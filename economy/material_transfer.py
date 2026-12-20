@@ -193,22 +193,54 @@ class MaterialTransferService:
                 "кнопку предмета №1; передача остановлена для проверки"
             )
 
-        quantity_screen = await self._wait_button(donor, "Всё", after=listing)
-        quantity_buttons = [
-            button.text
-            for row in (getattr(quantity_screen, "buttons", None) or [])
-            for button in row
-            if "всё" in (button.text or "").casefold()
-        ]
-        if not quantity_buttons:
-            raise MaterialTransferError(
-                f"{donor_name}: после выбора предмета №1 не появилась кнопка "
-                "«Всё (N)»"
-            )
-        quantity_button = quantity_buttons[0]
-        send_screen = await self._click_next(
-            donor, quantity_screen, quantity_button, "Отправить предложение"
+        quantity_screen = await donor.wait_trade(
+            lambda candidate: (
+                _button(candidate, "Всё") or _button(candidate, "1 шт")
+            ),
+            timeout=TRADE_TIMEOUT,
+            after_id=listing.id,
+            allow_edit_id=listing.id,
+            previous_text=listing.raw_text or "",
         )
+        if quantity_screen is None:
+            raise MaterialTransferError(
+                f"{donor_name}: после выбора предмета №1 не появился экран количества"
+            )
+
+        quantity_text = quantity_screen.raw_text or ""
+        available_match = re.search(
+            r"(?:В наличии|Доступно в инвентаре):\\s*(\\d+)\\s*шт\\.?",
+            f"{listing_text}\\n{quantity_text}",
+            re.IGNORECASE,
+        )
+        if available_match:
+            quantity = int(available_match.group(1))
+        if quantity is None or quantity < 1:
+            raise MaterialTransferError(
+                f"{donor_name}: не удалось определить доступное количество "
+                f"предмета «{item_name}»; сделка остановлена"
+            )
+
+        if _button(quantity_screen, "Всё"):
+            quantity_button = next(
+                button.text
+                for row in (getattr(quantity_screen, "buttons", None) or [])
+                for button in row
+                if "всё" in (button.text or "").casefold()
+            )
+            send_screen = await self._click_next(
+                donor, quantity_screen, quantity_button, "Отправить предложение"
+            )
+        else:
+            # В некоторых карточках нет кнопки «Всё»: игра предлагает
+            # ввести количество обычным сообщением в чат.
+            donor.log.info(
+                "кнопки «Всё» нет; ввожу количество текстом: %s шт.", quantity
+            )
+            await donor.send(str(quantity))
+            send_screen = await self._wait_button(
+                donor, "Отправить предложение", after=quantity_screen
+            )
 
         state = _read_state()
         state["pending"] = {
