@@ -218,6 +218,9 @@ class GameChat:
 
     # ---- примитивы ----
     def drain(self):
+        # Во время торговли обычная очередь принадлежит ожиданию отчёта данжа.
+        if self.trade_active:
+            return
         while not self.inbox.empty():
             self.inbox.get_nowait()
 
@@ -270,7 +273,6 @@ class GameChat:
                 is_expected_edit = (
                     allow_edit_id is not None
                     and msg.id == allow_edit_id
-                    and (msg.raw_text or "") != (previous_text or "")
                 )
                 if not is_expected_edit:
                     self.log.debug("игнорирую старое сообщение #%s (ожидаю ID > %s)",
