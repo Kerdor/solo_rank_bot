@@ -24,6 +24,7 @@ class InventoryItem:
     equipped: bool = False
     power: int | None = None
     required_level: str | None = None
+    quantity: int | None = None
 
 
 @dataclass(slots=True)
