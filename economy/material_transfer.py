@@ -164,7 +164,7 @@ class MaterialTransferService:
 
             page_number, item = available[0]
             await self._transfer_one(
-                donor_name, donor, item.name, item.quantity, item.index
+                donor_name, donor, item.name, item.quantity
             )
             transferred += 1
 
@@ -191,7 +191,6 @@ class MaterialTransferService:
 
     async def _transfer_one(
         self, donor_name: str, donor, item_name: str, quantity: int,
-        target_index: int,
     ) -> None:
         donor.log.info(
             "передача материалов: готовлю %s x%s на %s",
@@ -224,7 +223,7 @@ class MaterialTransferService:
             raise MaterialTransferError(
                 f"{donor_name}: не распознана пагинация списка материалов сделки"
             )
-        # Нумерация страниц инвентаря/ и меню сделки может различаться.
+        # Нумерация страниц инвентаря и меню сделки может различаться.
         # Ищем предмет по названию во всех страницах меню сделки.
         selected = None
         while True:
