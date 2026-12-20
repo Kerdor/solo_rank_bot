@@ -200,6 +200,20 @@ class MaterialTransferService:
             )
         return listing
 
+    async def _cancel_empty_trade(self, donor_name: str, donor, listing) -> None:
+        """Закрывает пустую сделку, чтобы она не оставалась активной в игре."""
+        back_screen = await self._click_next(
+            donor, listing, "Назад к сделке", "Отменить"
+        )
+        if not await donor.click(back_screen, "Отменить"):
+            raise MaterialTransferError(
+                f"{donor_name}: пустая сделка открыта, но не удалось нажать «Отменить»"
+            )
+        donor.log.info(
+            "%s: пустая сделка отменена; активный трейд не оставлен",
+            donor_name,
+        )
+
     async def _transfer_one(self, donor_name: str, donor) -> bool:
         listing = await self._open_trade_materials(donor_name, donor)
 
@@ -213,7 +227,8 @@ class MaterialTransferService:
             listing_text,
             re.IGNORECASE,
         ):
-            donor.log.info("список материалов сделки пуст")
+            donor.log.info("список материалов сделки пуст; закрываю пустую сделку")
+            await self._cancel_empty_trade(donor_name, donor, listing)
             return False
 
         first_item = re.search(
