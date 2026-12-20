@@ -1,7 +1,7 @@
 import asyncio
 from types import SimpleNamespace
 
-from economy.material_transfer import _is_completed, _is_trade_material_selection, _parse_trade_material_page
+from economy.material_transfer import (\n    MaterialTransferError,\n    _first_available_material,\n    _is_completed,\n    _is_trade_material_selection,\n    _parse_trade_material_page,\n)
 from inventory.manager import InventoryManager
 
 
@@ -106,3 +106,29 @@ def test_trade_material_page_parser_reads_real_trade_screen_format():
             {"index": 2, "name": "Кровь сектанта", "quantity": 2},
         ],
     }
+
+
+
+def test_first_available_material_uses_trade_page_order_and_skips_empty_stacks():
+    page = {
+        "items": [
+            {"index": 1, "name": "Пустой предмет", "quantity": 0},
+            {"index": 2, "name": "Первый доступный", "quantity": 3},
+            {"index": 3, "name": "Следующий", "quantity": 8},
+        ]
+    }
+
+    assert _first_available_material(page) == {
+        "index": 2, "name": "Первый доступный", "quantity": 3
+    }
+
+
+def test_first_available_material_fails_closed_when_quantity_is_unknown():
+    page = {"items": [{"index": 1, "name": "Неизвестный", "quantity": None}]}
+
+    try:
+        _first_available_material(page)
+    except MaterialTransferError as exc:
+        assert "Неизвестный" in str(exc)
+    else:
+        raise AssertionError("Ожидалась ошибка при неизвестном количестве")
