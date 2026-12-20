@@ -359,7 +359,7 @@ class MaterialTransferService:
 async def hourly_material_transfer_scheduler(chats: dict[str, object]) -> None:
     """Раз в час передаёт материалы между завершёнными циклами аккаунтов.
 
-    Сначала приостанавливает ker dor + anya и выполняет их обмен.
+    Сначала приостанавливает kerdor + anya и выполняет их обмен.
     Затем, не отпуская основной аккаунт, дожидается lex и выполняет второй обмен.
     """
     test_mode = (
@@ -401,10 +401,12 @@ async def hourly_material_transfer_scheduler(chats: dict[str, object]) -> None:
     while True:
         await asyncio.sleep(max(0, next_run - loop.time()))
         locked_donors = []
+        primary_locked = False
 
         try:
             # Основной аккаунт остаётся на паузе между двумя обменами.
             await pause_and_lock(primary)
+            primary_locked = True
 
             for donor_name in donor_names:
                 donor = chats[donor_name]
@@ -439,7 +441,7 @@ async def hourly_material_transfer_scheduler(chats: dict[str, object]) -> None:
         finally:
             for donor in reversed(locked_donors):
                 unlock_and_resume(donor)
-            if primary.activity_lock.locked():
+            if primary_locked:
                 unlock_and_resume(primary)
 
         if test_mode:
