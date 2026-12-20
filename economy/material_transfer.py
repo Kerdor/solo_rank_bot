@@ -357,7 +357,11 @@ class MaterialTransferService:
 
 
 async def hourly_material_transfer_scheduler(chats: dict[str, object]) -> None:
-    """Запускает перенос раз в час, только пока все участники находятся в данжах."""
+    """Раз в час передаёт материалы между завершёнными циклами аккаунтов.
+
+    Сначала приостанавливает ker dor + anya и выполняет их обмен.
+    Затем, не отпуская основной аккаунт, дожидается lex и выполняет второй обмен.
+    """
     test_mode = (
         os.getenv("MATERIAL_TRANSFER_TEST_MODE", "").strip().lower()
         in {"1", "true", "yes", "on"}
@@ -366,51 +370,83 @@ async def hourly_material_transfer_scheduler(chats: dict[str, object]) -> None:
         if PRIMARY_ACCOUNT not in chats or "anya" not in chats:
             log.warning("тестовый перенос отключён: нужны подключённые kerdor и anya")
             return
-        participant_names = {PRIMARY_ACCOUNT, "anya"}
+        donor_names = ("anya",)
+        log.warning("ТЕСТОВЫЙ РЕЖИМ: проверяю передачу одного материала anya → kerdor")
     else:
-        participant_names = {PRIMARY_ACCOUNT, "anya", "lex"}
+        donor_names = tuple(name for name in ("anya", "lex") if name in chats)
 
-    participants = {
-        name: chats[name] for name in participant_names if name in chats
-    }
-    if PRIMARY_ACCOUNT not in participants or not ({"anya", "lex"} & participants.keys()):
+    if PRIMARY_ACCOUNT not in chats or not donor_names:
         log.warning("перенос материалов отключён: нужны kerdor и хотя бы один донор anya/lex")
         return
 
+    primary = chats[PRIMARY_ACCOUNT]
     service = MaterialTransferService(chats)
     loop = asyncio.get_running_loop()
     next_run = loop.time()
 
+    async def pause_and_lock(chat):
+        chat.trade_requested.set()
+        chat.trade_finished.clear()
+        await chat.activity_lock.acquire()
+        chat.trade_active = True
+        while not chat.trade_inbox.empty():
+            chat.trade_inbox.get_nowait()
+
+    def unlock_and_resume(chat):
+        chat.trade_active = False
+        chat.trade_requested.clear()
+        chat.trade_finished.set()
+        chat.activity_lock.release()
+
     while True:
         await asyncio.sleep(max(0, next_run - loop.time()))
-        while not all(
-            getattr(chat, "dungeon_until", 0.0) > time.monotonic()
-            for chat in participants.values()
-        ):
-            await asyncio.sleep(30)
-
-        for chat in participants.values():
-            chat.trade_active = True
-            chat.trade_finished.clear()
-            while not chat.trade_inbox.empty():
-                chat.trade_inbox.get_nowait()
+        locked_donors = []
 
         try:
-            if test_mode:
-                log.warning("ТЕСТОВЫЙ РЕЖИМ: передаю только один материал с anya")
-                await service.run_once(max_items=1, donor_names=("anya",))
-            else:
-                log.info("начинаю плановую передачу материалов на %s", PRIMARY_ACCOUNT)
-                await service.run_once()
+            # Основной аккаунт остаётся на паузе между двумя обменами.
+            await pause_and_lock(primary)
+
+            for donor_name in donor_names:
+                donor = chats[donor_name]
+                log.info(
+                    "ожидаю завершения текущего цикла %s перед передачей на %s",
+                    donor_name, PRIMARY_ACCOUNT,
+                )
+                await pause_and_lock(donor)
+                locked_donors.append(donor)
+
+                try:
+                    if test_mode:
+                        log.warning("ТЕСТОВЫЙ РЕЖИМ: передаю один материал с anya")
+                        await service.run_once(
+                            max_items=1, donor_names=(donor_name,)
+                        )
+                    else:
+                        log.info(
+                            "начинаю передачу материалов: %s → %s",
+                            donor_name, PRIMARY_ACCOUNT,
+                        )
+                        await service.run_once(donor_names=(donor_name,))
+                finally:
+                    unlock_and_resume(donor)
+                    locked_donors.remove(donor)
+
+                if test_mode:
+                    break
+
         except Exception:
             log.exception("автоматическая передача материалов остановлена")
         finally:
-            for chat in participants.values():
-                chat.trade_active = False
-                chat.trade_finished.set()
+            for donor in reversed(locked_donors):
+                unlock_and_resume(donor)
+            if primary.activity_lock.locked():
+                unlock_and_resume(primary)
 
         if test_mode:
-            log.info("тестовая передача завершена; планировщик остановлен. Удали MATERIAL_TRANSFER_TEST_MODE и перезапусти бота для обычного режима")
+            log.info(
+                "тестовая передача завершена; планировщик остановлен. "
+                "Удали MATERIAL_TRANSFER_TEST_MODE и перезапусти бота для обычного режима"
+            )
             return
 
         next_run = loop.time() + TRANSFER_INTERVAL
