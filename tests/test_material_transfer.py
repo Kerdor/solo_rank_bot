@@ -142,16 +142,16 @@ def test_run_once_starts_donor_transfers_concurrently(tmp_path, monkeypatch):
 
 
 
-def test_primary_acceptor_handles_multiple_incoming_gifts():
+
+def test_primary_acceptor_handles_multiple_incoming_gifts(monkeypatch):
     from economy.material_transfer import MaterialTransferService
+    import economy.material_transfer as transfer_module
 
     class FakePrimary:
         def __init__(self):
             self.messages = asyncio.Queue()
             self.accepted = []
-            self.log = SimpleNamespace(
-                info=lambda *args, **kwargs: None,
-            )
+            self.log = SimpleNamespace(info=lambda *args, **kwargs: None)
             self.two_accepted = asyncio.Event()
 
         async def wait_trade(self, predicate, timeout):
@@ -169,25 +169,21 @@ def test_primary_acceptor_handles_multiple_incoming_gifts():
     primary = FakePrimary()
     service = MaterialTransferService.__new__(MaterialTransferService)
     service.primary = primary
-    task = asyncio.create_task(service.accept_incoming_gifts())
+    monkeypatch.setattr(
+        transfer_module,
+        "_button",
+        lambda message, label: (
+            label == "Принять подарок" and message.button.startswith("accept-")
+        ),
+    )
 
     async def scenario():
+        task = asyncio.create_task(service.accept_incoming_gifts())
         await primary.messages.put(SimpleNamespace(button="accept-anya"))
         await primary.messages.put(SimpleNamespace(button="accept-lex"))
         await asyncio.wait_for(primary.two_accepted.wait(), 1)
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
 
-    # Имитируем две кнопки: predicate использует общий helper find_button,
-    # поэтому для изолированного теста подменяем его.
-    import economy.material_transfer as transfer_module
-    original = transfer_module._button
-    transfer_module._button = lambda message, label: (
-        label == "Принять подарок" and message.button.startswith("accept-")
-    )
-    try:
-        asyncio.run(scenario())
-    finally:
-        transfer_module._button = original
-
+    asyncio.run(scenario())
     assert primary.accepted == ["Принять подарок", "Принять подарок"]
