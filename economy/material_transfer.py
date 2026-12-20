@@ -192,13 +192,6 @@ class MaterialTransferService:
             )
 
         quantity_screen = await self._wait_button(donor, "Всё", after=listing)
-        quantity_button = next(
-            (
-                label for label in ("Всё",)
-                if _button(quantity_screen, label)
-            ),
-            "Всё",
-        )
         quantity_buttons = [
             button.text
             for row in (getattr(quantity_screen, "buttons", None) or [])
@@ -211,109 +204,6 @@ class MaterialTransferService:
                 "«Всё (N)»"
             )
         quantity_button = quantity_buttons[0]
-        send_screen = await self._click_next(
-            donor, quantity_screen, quantity_button, "Отправить предложение"
-        )
-
-        state = _read_state()
-        state["pending"] = {
-            "donor": donor_name,
-            "recipient": PRIMARY_ACCOUNT,
-            "item": item_name,
-            "quantity": quantity,
-            "created_at": int(time.time()),
-        }
-        _write_state(state)
-
-        incoming_task = asyncio.create_task(
-            self.primary.wait_trade(
-                lambda msg: _button(msg, "Принять подарок"),
-                timeout=TRADE_TIMEOUT,
-            )
-        )
-        try:
-            sent = await donor.click(send_screen, "Отправить предложение")
-        except Exception:
-            incoming_task.cancel()
-            await asyncio.gather(incoming_task, return_exceptions=True)
-            raise
-
-        if not sent:
-            incoming_task.cancel()
-            await asyncio.gather(incoming_task, return_exceptions=True)
-            state = _read_state()
-            state.pop("pending", None)
-            _write_state(state)
-            raise MaterialTransferError(
-                f"{donor_name}: не удалось отправить предложение по «{item_name}»"
-            )
-
-        incoming = await incoming_task
-        if incoming is None:
-            raise MaterialTransferError(
-                f"{donor_name}: предложение по «{item_name}» отправлено, "
-                "но основа не получила кнопку «Принять подарок»; pending сохранён"
-            )
-        if not await self.primary.click(incoming, "Принять подарок"):
-            raise MaterialTransferError(
-                f"{PRIMARY_ACCOUNT}: не удалось принять подарок «{item_name}»; pending сохранён"
-            )
-
-        completion_tasks = {
-            asyncio.create_task(
-                donor.wait_trade(_is_completed, timeout=COMPLETION_TIMEOUT)
-            ),
-            asyncio.create_task(
-                self.primary.wait_trade(_is_completed, timeout=COMPLETION_TIMEOUT)
-            ),
-        }
-        done, pending_tasks = await asyncio.wait(
-            completion_tasks, return_when=asyncio.FIRST_COMPLETED
-        )
-        completed = any(task.result() is not None for task in done)
-        if not completed and pending_tasks:
-            remaining = await asyncio.gather(*pending_tasks)
-            completed = any(result is not None for result in remaining)
-        else:
-            for task in pending_tasks:
-                task.cancel()
-            if pending_tasks:
-                await asyncio.gather(*pending_tasks, return_exceptions=True)
-        if not completed:
-            raise MaterialTransferError(
-                f"Не получено подтверждение completed для «{item_name}»; "
-                "pending сохранён, повторять сделку автоматически нельзя"
-            )
-
-        state = _read_state()
-        state["last_completed"] = {
-            **state.pop("pending"),
-            "completed_at": int(time.time()),
-        }
-        _write_state(state)
-        donor.log.info("материал передан и принят: %s x%s", item_name, quantity)
-        return True
-
-        listing = await self._open_trade_materials(donor_name, donor)
-        listing, selected = await self._find_available_material(
-            donor_name, donor, listing
-        )
-        if selected is None:
-            return False
-
-        item_name = selected["name"]
-        quantity = selected["quantity"]
-        donor.log.info(
-            "передача материалов: готовлю %s x%s на %s",
-            item_name, quantity, PRIMARY_ACCOUNT,
-        )
-
-        if not await donor.click(listing, str(selected["index"])):
-            raise MaterialTransferError(
-                f"{donor_name}: не удалось выбрать «{item_name}»"
-            )
-        quantity_button = f"Всё ({quantity})"
-        quantity_screen = await self._wait_button(donor, quantity_button, after=listing)
         send_screen = await self._click_next(
             donor, quantity_screen, quantity_button, "Отправить предложение"
         )
