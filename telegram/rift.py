@@ -89,6 +89,11 @@ class RiftInterceptor:
                 return
             self._handled.add(key)
 
+        if stage == "scan":
+            # Ставим метку до callback: игра может отредактировать сообщение
+            # раньше, чем button.click() вернёт управление.
+            self._scanned.add(message_key)
+
         try:
             # Срочное действие: не используем обычную задержку между игровыми
             # командами, иначе можно проиграть гонку за перехват.
@@ -96,14 +101,14 @@ class RiftInterceptor:
                 await self.chat._with_flood(button.click)
             except BotResponseTimeoutError:
                 pass  # callback мог сработать, даже если игра не прислала ответ
-            if stage == "scan":
-                self._scanned.add(message_key)
             self.chat.log.info(
                 "разлом #%s: нажата кнопка «%s» в стадии %s",
                 message.id, button.text, stage,
             )
         except Exception:
             self._handled.discard(key)
+            if stage == "scan":
+                self._scanned.discard(message_key)
             self.chat.log.exception(
                 "не удалось нажать «%s» для разлома #%s",
                 button_label, message.id,
