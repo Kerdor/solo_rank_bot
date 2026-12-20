@@ -39,11 +39,11 @@ def test_stale_radar_edit_is_ignored_after_gate_click():
     initial_radar = radar()
     chat = FakeChat(
         on_send={"/dungeon": [initial_radar]},
-        on_click={"Войти #1": [
+        on_click={"Войти #1": [[
             Msg(s.RADAR, s.RADAR_BUTTONS, message_id=initial_radar.id),
             Msg(s.STARTED),
             Msg(s.REPORT),
-        ]},
+        ]]},
     )
     assert asyncio.run(run_cycle(chat)) is True
     assert chat.clicked == ["Войти #1"]
@@ -135,11 +135,17 @@ def test_low_energy_exhaustion_off_waits():
     assert chat.sent.count("/profile") == 2
 
 
-def test_no_safe_gates():
+def test_no_safe_gates_enters_weakest_when_fallback_enabled():
     weak = s.RADAR.replace("Эффективная мощность: 836", "Эффективная мощность: 300")
-    chat = FakeChat(on_send={"/dungeon": [Msg(weak, s.RADAR_BUTTONS)]})
+    chat = FakeChat(
+        on_send={"/dungeon": [Msg(weak, s.RADAR_BUTTONS)]},
+        on_click={
+            "Войти #3": [difficulty()],
+            "Обычная": [[Msg(s.STARTED), Msg(s.REPORT)]],
+        },
+    )
     assert asyncio.run(run_cycle(chat)) is True
-    assert chat.clicked == []
+    assert chat.clicked == ["Войти #3", "Обычная"]
 
 
 def test_cycle_discovers_all_radar_gates_and_records_report(tmp_path):

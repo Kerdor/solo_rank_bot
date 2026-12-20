@@ -2,6 +2,8 @@ import asyncio
 
 import pytest
 
+from daily import runner
+from daily.knowledge import Knowledge, scene_key
 from daily.runner import run_daily
 from daily.trials import pick_answer
 from tests.fakes import FakeChat, Msg
@@ -62,7 +64,13 @@ def test_unknown_scene():
     assert pick_answer("Что-то новое · тактика\nШаг 1/2\n\nНеизвестная сцена.") is None
 
 
-def test_full_daily_run():
+def test_full_daily_run(monkeypatch, tmp_path):
+    # Изолированная база знаний: тест не читает и не изменяет daily_knowledge.json пользователя.
+    knowledge = Knowledge(tmp_path / "daily_knowledge.json")
+    for scene in SCENES:
+        knowledge.record(scene_key(scene_msg(*scene[:4]).raw_text), scene[4], True)
+    monkeypatch.setattr(runner, "KNOWLEDGE", knowledge)
+
     msgs = [scene_msg(*s[:4]) for s in SCENES]
     answers = [s[4] for s in SCENES]
     on_click = {a: [] for a in answers}
@@ -83,10 +91,13 @@ def test_full_daily_run():
         "Рывок в сторону", "Перепрыгнуть", "Атака сверху", "Разорвать дистанцию"]
 
 
-def test_unknown_scene_stops_without_clicks():
+def test_unknown_scene_is_explored(monkeypatch, tmp_path):
+    # Неизвестная сцена исследуется пробным ответом; база знаний остаётся временной.
+    monkeypatch.setattr(runner, "KNOWLEDGE", Knowledge(tmp_path / "daily_knowledge.json"))
     chat = FakeChat(on_send={"/daily": [Msg("Новое · тактика\nШаг 1/2\n\nСтранная сцена.", ["А", "Б"])]})
-    assert asyncio.run(run_daily(chat)) is False
-    assert chat.clicked == []
+    assert asyncio.run(run_daily(chat)) is False  # после пробного клика тестовый чат не выдаёт следующий экран
+    assert len(chat.clicked) == 1
+    assert chat.clicked[0] in {"А", "Б"}
 
 
 def test_rune_sequence_memory_daily():
