@@ -43,7 +43,7 @@ def _parse_trade_material_page(text: str):
         quantity = None
         for detail in lines[index + 1:index + 3]:
             quantity_match = re.search(
-                r"В наличии:\s*(\d+)\s*шт\.? ", detail, re.IGNORECASE
+                r"В наличии:\s*(\d+)\s*шт\.?\s*$", detail, re.IGNORECASE
             )
             if quantity_match:
                 quantity = int(quantity_match.group(1))
