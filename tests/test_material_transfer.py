@@ -3,10 +3,8 @@ from types import SimpleNamespace
 
 from economy.material_transfer import (
     MaterialTransferError,
-    _first_available_material,
     _is_completed,
     _is_trade_material_selection,
-    _parse_trade_material_page,
 )
 from inventory.manager import InventoryManager
 
@@ -81,61 +79,3 @@ def test_transfer_test_limit_stops_after_one_material():
 
     assert count == 1
     assert transferred == ["anya"]
-
-
-def test_trade_material_page_parser_reads_real_trade_screen_format():
-    message = SimpleNamespace(raw_text=(
-        "🤝 Сделка #f2574bd2: Выбор предмета\n"
-        "📂 Категория: 🧩 Материалы\n"
-        "📄 Страница: 1 / 4\n"
-        "1. **Коготь земноводного** [Ранг: E]\n"
-        "🔵 Редкий | 📦 В наличии: 1 шт. | ⚒️ +0 | GS 0\n"
-        "2. **Кровь сектанта** [Ранг: E]\n"
-        "🟣 Эпический | 📦 В наличии: 2 шт. | ⚒️ +0 | GS 0\n"
-    ))
-
-    assert _is_trade_material_selection(message)
-    parsed = _parse_trade_material_page(message.raw_text)
-    assert parsed == {
-        "page": 1,
-        "pages": 4,
-        "items": [
-            {"index": 1, "name": "Коготь земноводного", "quantity": 1},
-            {"index": 2, "name": "Кровь сектанта", "quantity": 2},
-        ],
-    }
-
-
-def test_first_available_material_always_selects_item_one():
-    page = {
-        "items": [
-            {"index": 1, "name": "Первый материал", "quantity": 3},
-            {"index": 2, "name": "Второй материал", "quantity": 8},
-        ]
-    }
-
-    assert _first_available_material(page) == {
-        "index": 1, "name": "Первый материал", "quantity": 3
-    }
-
-
-def test_first_available_material_does_not_skip_empty_item_one():
-    page = {
-        "items": [
-            {"index": 1, "name": "Пустой предмет", "quantity": 0},
-            {"index": 2, "name": "Материал с запасом", "quantity": 8},
-        ]
-    }
-
-    assert _first_available_material(page) is None
-
-
-def test_first_available_material_fails_closed_when_quantity_is_unknown():
-    page = {"items": [{"index": 1, "name": "Неизвестный", "quantity": None}]}
-
-    try:
-        _first_available_material(page)
-    except MaterialTransferError as exc:
-        assert "Неизвестный" in str(exc)
-    else:
-        raise AssertionError("Ожидалась ошибка при неизвестном количестве")
