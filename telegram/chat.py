@@ -161,7 +161,11 @@ class GameChat:
             else:
                 await event.reply("Формат: /dungeon add 1 или /dungeon add E|Название")
                 return
-            added = self.dungeon_targets.add(self.name, rank, name)
+            try:
+                added = self.dungeon_targets.add(self.name, rank, name)
+            except ValueError as exc:
+                await event.reply(str(exc))
+                return
             result = "Добавил" if added else "Этот данж уже есть в маршруте"
             await event.reply(f"{result}: [{rank}] {name}\n\n{self._render_dungeons_menu()}")
             return
