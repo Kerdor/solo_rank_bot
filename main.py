@@ -30,25 +30,30 @@ async def account_loop(chat: GameChat, delay: float):
         chat.daily_requested.set()
     chat.log.info("работаю; режим истощения: %s", "вкл" if chat.allow_exhausted else "выкл")
     while True:
-        while chat.trade_active:
+        if chat.trade_requested.is_set():
             await chat.trade_finished.wait()
-        if chat.daily_requested.is_set():
-            chat.daily_requested.clear()
-            if is_completed_today(chat.name):
-                chat.log.info("daily: сегодня уже выполнены (UTC) — пропускаю")
-            else:
-                try:
-                    if await run_daily(chat):
-                        mark_completed(chat.name)
-                        chat.log.info("daily: дата выполнения сохранена (UTC %s)",
-                                      utc_today())
-                except Exception:
-                    chat.log.exception("daily: ошибка")
-        try:
-            ok = await run_cycle(chat)
-        except Exception:
-            chat.log.exception("данж: ошибка")
-            ok = False
+            continue
+        async with chat.activity_lock:
+            # Повторная проверка закрывает гонку между проверкой события и захватом блокировки.
+            if chat.trade_requested.is_set():
+                continue
+            if chat.daily_requested.is_set():
+                chat.daily_requested.clear()
+                if is_completed_today(chat.name):
+                    chat.log.info("daily: сегодня уже выполнены (UTC) — пропускаю")
+                else:
+                    try:
+                        if await run_daily(chat):
+                            mark_completed(chat.name)
+                            chat.log.info("daily: дата выполнения сохранена (UTC %s)",
+                                          utc_today())
+                    except Exception:
+                        chat.log.exception("daily: ошибка")
+            try:
+                ok = await run_cycle(chat)
+            except Exception:
+                chat.log.exception("данж: ошибка")
+                ok = False
         await asyncio.sleep(random.uniform(3, 6) if ok else RETRY_DELAY)
 
 
