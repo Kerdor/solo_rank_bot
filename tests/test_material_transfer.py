@@ -187,3 +187,39 @@ def test_primary_acceptor_handles_multiple_incoming_gifts(monkeypatch):
 
     asyncio.run(scenario())
     assert primary.accepted == ["Принять подарок", "Принять подарок"]
+
+
+def test_empty_trade_is_returned_to_deal_and_cancelled():
+    from economy.material_transfer import MaterialTransferService
+
+    class FakeDonor:
+        def __init__(self):
+            self.name = "anya"
+            self.log = SimpleNamespace(info=lambda *args, **kwargs: None)
+            self.clicked = []
+
+        async def click(self, message, label):
+            self.clicked.append(label)
+            return True
+
+        async def wait_trade(self, predicate, **kwargs):
+            cancel_screen = SimpleNamespace(
+                id=2,
+                raw_text="Сделка",
+                buttons=[[SimpleNamespace(text="❌ Отменить")]],
+            )
+            assert predicate(cancel_screen)
+            return cancel_screen
+
+    donor = FakeDonor()
+    service = MaterialTransferService.__new__(MaterialTransferService)
+
+    listing = SimpleNamespace(
+        id=1,
+        raw_text="В этой категории нет доступных предметов.",
+        buttons=[[SimpleNamespace(text="⬅️ Назад к сделке")]],
+    )
+
+    asyncio.run(service._cancel_empty_trade("anya", donor, listing))
+
+    assert donor.clicked == ["Назад к сделке", "Отменить"]
