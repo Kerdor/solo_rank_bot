@@ -106,18 +106,28 @@ def test_trade_material_page_parser_reads_real_trade_screen_format():
     }
 
 
-def test_first_available_material_uses_trade_page_order_and_skips_empty_stacks():
+def test_first_available_material_always_selects_item_one():
     page = {
         "items": [
-            {"index": 1, "name": "Пустой предмет", "quantity": 0},
-            {"index": 2, "name": "Первый доступный", "quantity": 3},
-            {"index": 3, "name": "Следующий", "quantity": 8},
+            {"index": 1, "name": "Первый материал", "quantity": 3},
+            {"index": 2, "name": "Второй материал", "quantity": 8},
         ]
     }
 
     assert _first_available_material(page) == {
-        "index": 2, "name": "Первый доступный", "quantity": 3
+        "index": 1, "name": "Первый материал", "quantity": 3
     }
+
+
+def test_first_available_material_does_not_skip_empty_item_one():
+    page = {
+        "items": [
+            {"index": 1, "name": "Пустой предмет", "quantity": 0},
+            {"index": 2, "name": "Материал с запасом", "quantity": 8},
+        ]
+    }
+
+    assert _first_available_material(page) is None
 
 
 def test_first_available_material_fails_closed_when_quantity_is_unknown():
