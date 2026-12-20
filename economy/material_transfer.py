@@ -44,6 +44,8 @@ def _is_completed(msg) -> bool:
         or "сделка завершена" in text
         or "передача завершена" in text
         or "обмен завершён" in text
+        or "trade завершён" in text
+        or "trade завершен" in text
     )
 
 
