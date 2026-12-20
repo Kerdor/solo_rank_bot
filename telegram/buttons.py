@@ -18,10 +18,14 @@ def _button_key(text):
 
 def find_button(msg, text):
     """Ищет кнопку по словам; эмодзи и прочие символы в её подписи игнорируются."""
+    buttons = _flat(msg)
+    # Навигационные кнопки могут состоять только из эмодзи (например, ➡️).
+    for button in buttons:
+        if (button.text or "").strip() == text.strip():
+            return button
     target = _button_key(text)
     if not target:
         return None
-    buttons = _flat(msg)
     for button in buttons:
         if _button_key(button.text) == target:
             return button
