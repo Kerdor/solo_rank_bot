@@ -10,7 +10,7 @@ from parsers.messages import (ENERGY_RESTORED_MARKER, HEAL_EMPTY_MARKER,
                               TOO_MANY_COMMANDS_MARKER)
 from parsers.profile import parse_energy, parse_hp
 from parsers.text import norm
-from telegram.buttons import find_button
+from telegram.buttons import button_texts, find_button
 
 
 async def _idle_sleep(chat, seconds: float) -> None:
@@ -43,61 +43,84 @@ async def _command(chat, cmd: str, timeout: float = 20) -> str:
 
 
 def _duration_seconds(text: str):
-    """Читает длительность вида «3м 52с»."""
-    match = re.search(r"(?:(\d+)\s*м)?\s*(\d+)\s*с", text or "")
+    """Читает длительность сеанса: «3м 52с», «10 минут», «1 ч 5 мин»."""
+    pattern = (
+        r"(?:(\\d+)\\s*(?:ч|час(?:а|ов)?))?\\s*"
+        r"(?:(\\d+)\\s*(?:м|мин(?:ут(?:а|ы)?)?))?\\s*"
+        r"(?:(\\d+)\\s*(?:с|сек(?:унд(?:а|ы)?)?))?"
+    )
+    match = re.search(pattern, text or "", re.IGNORECASE)
     if not match or not any(match.groups()):
         return None
-    return int(match[1] or 0) * 60 + int(match[2] or 0)
+    hours, minutes, seconds = (int(value or 0) for value in match.groups())
+    return hours * 3600 + minutes * 60 + seconds
+
+
+def _is_recovery_completed(message) -> bool:
+    """Распознаёт варианты сообщения об окончании лечения."""
+    text = norm(message.raw_text or "")
+    return any(marker in text for marker in (
+        "восстановление завершено",
+        "сеанс завершен",
+        "сеанс завершён",
+        "лечение завершено",
+    ))
 
 
 async def _recover_in_hot_springs(chat, profile_msg) -> bool:
-    """Если в профиле появилась кнопка «Источники», запускает лечение и выходит после сеанса."""
-    if not find_button(profile_msg, "Источники"):
+    """Запускает лечение в источниках, если соответствующая кнопка есть в профиле."""
+    buttons = button_texts(profile_msg)
+    chat.log.info("кнопки профиля: %s", buttons or "нет")
+    source_button = find_button(profile_msg, "Источники")
+    if source_button is None:
+        chat.log.info("кнопка «Источники» в профиле не найдена")
         return False
 
-    chat.log.info("в профиле доступны горячие источники — запускаю восстановление")
-    if not await chat.click(profile_msg, "Источники"):
+    chat.log.info("в профиле доступна кнопка «Источники» — запускаю восстановление")
+    if not await chat.click(profile_msg, source_button.text):
+        chat.log.warning("не удалось нажать кнопку «Источники»")
         return False
 
     screen = await chat.wait(
-        lambda m: "горячие источники" in norm(m.raw_text or "")
-        and find_button(m, "Начать восстановление"),
+        lambda m: find_button(m, "Начать восстановление") is not None,
         RESPONSE_TIMEOUT,
     )
     if screen is None:
-        chat.log.warning("не получил экран горячих источников")
+        chat.log.warning("после входа в источники не появилась кнопка «Начать восстановление»")
         return False
+    chat.log.info("экран источников: %s; кнопки: %s",
+                  norm(screen.raw_text or "")[:160], button_texts(screen))
 
-    if not await chat.click(screen, "Начать восстановление"):
+    start_button = find_button(screen, "Начать восстановление")
+    if not await chat.click(screen, start_button.text):
+        chat.log.warning("не удалось нажать «Начать восстановление»")
         return False
 
     active = await chat.wait(
-        lambda m: "активный сеанс" in norm(m.raw_text or "")
-        and find_button(m, "Покинуть источники"),
+        lambda m: find_button(m, "Покинуть источники") is not None,
         RESPONSE_TIMEOUT,
     )
     if active is None:
-        chat.log.warning("не получил подтверждение начала лечения в источниках")
+        chat.log.warning("после запуска лечения не появилась кнопка «Покинуть источники»")
         return False
+    chat.log.info("сеанс источников активен: %s; кнопки: %s",
+                  norm(active.raw_text or "")[:200], button_texts(active))
 
     remaining = _duration_seconds(active.raw_text)
     if remaining is None:
-        chat.log.warning("не смог определить длительность сеанса горячих источников")
+        chat.log.warning("не смог определить длительность сеанса; текст: %s",
+                         norm(active.raw_text or "")[:200])
         return False
 
     chat.log.info("сеанс горячих источников: ожидаю автоматическое завершение (до %s сек)", remaining)
-    completed = await chat.wait(
-        lambda m: "восстановление завершено" in norm(m.raw_text or ""),
-        remaining + 60,
-    )
+    completed = await chat.wait(_is_recovery_completed, remaining + 60)
     if completed is None:
-        chat.log.warning("не получил сообщение об автоматическом завершении лечения")
+        chat.log.warning("за отведённое время не получил сообщение об окончании лечения")
         return False
 
     chat.log.info("горячие источники завершили лечение автоматически: %s",
                   norm(completed.raw_text)[:160])
     return True
-
 
 async def read_profile(chat):
     await chat.send("/profile")
