@@ -235,19 +235,22 @@ class MaterialTransferService:
                 for button in row
                 if "всё" in (button.text or "").casefold()
             )
-            send_screen = await self._click_next(
-                donor, quantity_screen, quantity_button, "Отправить предложение"
+        elif _button(quantity_screen, "1 шт"):
+            # Для одиночного предмета игра показывает кнопку «➕1 шт».
+            quantity_button = next(
+                button.text
+                for row in (getattr(quantity_screen, "buttons", None) or [])
+                for button in row
+                if "1 шт" in (button.text or "").casefold()
             )
         else:
-            # В некоторых карточках нет кнопки «Всё»: игра предлагает
-            # ввести количество обычным сообщением в чат.
-            donor.log.info(
-                "кнопки «Всё» нет; ввожу количество текстом: %s шт.", quantity
+            raise MaterialTransferError(
+                f"{donor_name}: нет кнопки выбора количества "
+                f"(доступные: {', '.join(button.text for row in (quantity_screen.buttons or []) for button in row)})"
             )
-            await donor.send(str(quantity))
-            send_screen = await self._wait_button(
-                donor, "Отправить предложение", after=quantity_screen
-            )
+        send_screen = await self._click_next(
+            donor, quantity_screen, quantity_button, "Отправить предложение"
+        )
 
         state = _read_state()
         state["pending"] = {
