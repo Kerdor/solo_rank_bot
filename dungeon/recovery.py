@@ -13,6 +13,20 @@ from parsers.text import norm
 from telegram.buttons import find_button
 
 
+async def _idle_sleep(chat, seconds: float) -> None:
+    """Во время пассивного ожидания освобождает аккаунт для безопасной торговли."""
+    lock = getattr(chat, "activity_lock", None)
+    if lock is None or not lock.locked():
+        await asyncio.sleep(seconds)
+        return
+    lock.release()
+    try:
+        await asyncio.sleep(seconds)
+    finally:
+        # Планировщик торговли мог занять блокировку; дождёмся его завершения.
+        await lock.acquire()
+
+
 async def _command(chat, cmd: str, timeout: float = 20) -> str:
     """Шлёт команду и возвращает нормализованный ответ ('' — ответа нет)."""
     text = ""
@@ -111,7 +125,7 @@ async def recover_hp(chat):
             chat.log.info("HP в норме: %s/%s", *hp)
             return
         chat.log.info("HP %s, жду", f"{hp[0]}/{hp[1]}" if hp else "не прочитано")
-        await asyncio.sleep(HP_CHECK_INTERVAL + random.uniform(0, 15))
+        await _idle_sleep(chat, HP_CHECK_INTERVAL + random.uniform(0, 15))
 
 
 async def try_restore_energy(chat) -> bool:
@@ -124,7 +138,7 @@ async def wait_for_energy(chat, required):
     """Ждём естественного восстановления энергии (required — стоимость входа, если известна)."""
     chat.log.info("энергии нет, истощение выключено — жду (нужно: %s)", required or "?")
     while True:
-        await asyncio.sleep(ENERGY_CHECK_INTERVAL + random.uniform(0, 15))
+        await _idle_sleep(chat, ENERGY_CHECK_INTERVAL + random.uniform(0, 15))
         if not required:
             return
         profile = await read_profile(chat)
