@@ -12,6 +12,7 @@ from daily.runner import run_daily
 from daily.state import is_completed_today, mark_completed, utc_today
 from dungeon.cycle import run_cycle
 from dungeon.database import DungeonDatabase
+from dungeon.targets import DungeonTargets
 from telegram.chat import GameChat
 
 
@@ -52,11 +53,15 @@ async def main():
     check_config()
     os.makedirs("auth", exist_ok=True)
     dungeon_db = DungeonDatabase()  # единое хранилище для всех аккаунтов
+    dungeon_targets = DungeonTargets()  # маршруты отдельно для каждого аккаунта
     chats = []
     for acc in ACCOUNTS:
         client = TelegramClient(acc["session"], API_ID, API_HASH)
         await client.start(phone=acc["phone"]) if acc.get("phone") else await client.start()
-        chats.append(GameChat(client, BOT_USERNAME, acc["name"], acc.get("allow_exhausted", False), dungeon_db))
+        chats.append(GameChat(
+            client, BOT_USERNAME, acc["name"], acc.get("allow_exhausted", False),
+            dungeon_db, dungeon_targets,
+        ))
         log.info("[%s] вошёл", acc["name"])
 
     await asyncio.gather(*(

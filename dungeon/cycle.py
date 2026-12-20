@@ -141,13 +141,30 @@ async def run_cycle(chat) -> bool:
             if power is None:
                 chat.log.error("не смог определить мощь")
                 return False
-            gate = choose_dungeon(entries, power, await chat.favorite_defs())
-            if gate is None and ENTER_WEAKEST_IF_NONE_SAFE:
+
+            targets = getattr(chat, "dungeon_targets", None)
+            route = targets.get(chat.name) if targets is not None else {"mode": "strict", "targets": []}
+            route_targets = route["targets"]
+            gate = targets.choose(chat.name, entries, power) if route_targets else None
+            if gate is not None:
+                chat.log.info("маршрут: выбрана цель [%s] «%s»", gate["rank"], gate["name"])
+            elif route_targets and route["mode"] == "strict":
+                names = ", ".join(f'[{item["rank"]}] {item["name"]}' for item in route_targets)
+                chat.log.warning(
+                    "строгий маршрут: среди безопасных врат нет доступной цели (%s); жду %s с",
+                    names, NO_GATES_WAIT,
+                )
+                await asyncio.sleep(NO_GATES_WAIT)
+                return True
+            else:
+                gate = choose_dungeon(entries, power, await chat.favorite_defs())
+
+            if gate is None and (not route_targets or route["mode"] != "strict") and ENTER_WEAKEST_IF_NONE_SAFE:
                 gate = choose_weakest(entries)
                 chat.log.warning("безопасных врат нет (мощь %s) — иду в самые слабые: #%s DEF %s",
                                  power, gate["idx"], gate["def"])
             if gate is None:
-                chat.log.warning("нет безопасных врат (мощь %s) — жду %s с", power, NO_GATES_WAIT)
+                chat.log.warning("нет подходящих врат (мощь %s) — жду %s с", power, NO_GATES_WAIT)
                 await asyncio.sleep(NO_GATES_WAIT)
                 return True
             required_energy = gate["energy"]
