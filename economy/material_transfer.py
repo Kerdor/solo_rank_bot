@@ -164,7 +164,7 @@ class MaterialTransferService:
 
             page_number, item = available[0]
             await self._transfer_one(
-                donor_name, donor, item.name, item.quantity, page_number, item.index
+                donor_name, donor, item.name, item.quantity, item.index
             )
             transferred += 1
 
@@ -191,7 +191,7 @@ class MaterialTransferService:
 
     async def _transfer_one(
         self, donor_name: str, donor, item_name: str, quantity: int,
-        target_page: int, target_index: int,
+        target_index: int,
     ) -> None:
         donor.log.info(
             "передача материалов: готовлю %s x%s на %s",
@@ -224,33 +224,7 @@ class MaterialTransferService:
             raise MaterialTransferError(
                 f"{donor_name}: не распознана пагинация списка материалов сделки"
             )
-        while current["page"] < target_page:
-            previous_page = current["page"]
-            previous_text = listing.raw_text or ""
-            if not await donor.click(listing, "➡️"):
-                raise MaterialTransferError(
-                    f"{donor_name}: нет кнопки следующей страницы материалов сделки"
-                )
-            listing = await donor.wait_trade(
-                lambda msg: (
-                    _is_trade_material_selection(msg)
-                    and (
-                        parsed := _parse_trade_material_page(msg.raw_text or "")
-                    ) is not None
-                    and parsed["page"] == previous_page + 1
-                ),
-                timeout=TRADE_TIMEOUT,
-                after_id=listing.id,
-                allow_edit_id=listing.id,
-                previous_text=previous_text,
-            )
-            if listing is None:
-                raise MaterialTransferError(
-                    f"{donor_name}: не открылась страница материалов сделки {previous_page + 1}"
-                )
-            current = _parse_trade_material_page(listing.raw_text or "")
-
-        # Нумерация страниц инвентаря и меню сделки может различаться.
+        # Нумерация страниц инвентаря/ и меню сделки может различаться.
         # Ищем предмет по названию во всех страницах меню сделки.
         selected = None
         while True:
