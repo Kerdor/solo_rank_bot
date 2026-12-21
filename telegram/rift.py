@@ -1,6 +1,8 @@
 """Автоматический скан и перехват нестабильных разломов для основного аккаунта."""
 
 import asyncio
+import time
+from types import SimpleNamespace
 
 from telethon import events
 from telethon.errors import BotResponseTimeoutError
@@ -50,10 +52,29 @@ class RiftInterceptor:
             self._on_message_edited, events.MessageEdited(incoming=True)
         )
         chat.log.info("автоперехват разломов включён")
+        # Подхватываем сообщение о разломе, которое появилось до перезапуска.
+        self._startup_scan_task = asyncio.create_task(self.scan_existing_rifts())
+
+    async def scan_existing_rifts(self, limit: int = 50) -> None:
+        """Ищет активные сообщения о разломах в недавней истории чата."""
+        try:
+            async for message in self.chat.client.iter_messages(self.chat.bot, limit=limit):
+                if not _is_rift_message(message.raw_text or ""):
+                    continue
+                self.chat.log.info(
+                    "найден существующий разлом #%s при запуске",
+                    message.id,
+                )
+                event = SimpleNamespace(message=message, chat_id=message.chat_id)
+                await self._click_stage(event, "scan", "Сканировать ядро")
+        except Exception:
+            self.chat.log.exception("ошибка поиска активных разломов при запуске")
 
     async def _click_stage(
-        self, event, stage: str, button_label: str | None
+        self, event, stage: str, button_label: str | None,
+        received_ns: int | None = None,
     ) -> None:
+        received_ns = received_ns or time.perf_counter_ns()
         message = event.message
         message_key = (int(event.chat_id), int(message.id))
 
@@ -95,15 +116,21 @@ class RiftInterceptor:
             self._scanned.add(message_key)
 
         try:
-            # Срочное действие: не используем обычную задержку между игровыми
-            # командами, иначе можно проиграть гонку за перехват.
+            before_click_ns = time.perf_counter_ns()
+            self.chat.log.info(
+                "разлом #%s [%s]: кнопка найдена за %.1f мс; отправляю нажатие",
+                message.id, stage, (before_click_ns - received_ns) / 1_000_000,
+            )
             try:
                 await self.chat._with_flood(button.click)
             except BotResponseTimeoutError:
                 pass  # callback мог сработать, даже если игра не прислала ответ
+            finished_ns = time.perf_counter_ns()
             self.chat.log.info(
-                "разлом #%s: нажата кнопка «%s» в стадии %s",
-                message.id, button.text, stage,
+                "разлом #%s [%s]: callback завершён за %.1f мс (от update до ответа %.1f мс)",
+                message.id, stage,
+                (finished_ns - before_click_ns) / 1_000_000,
+                (finished_ns - received_ns) / 1_000_000,
             )
         except Exception:
             self._handled.discard(key)
@@ -115,9 +142,11 @@ class RiftInterceptor:
             )
 
     async def _on_new_message(self, event):
-        await self._click_stage(event, "scan", "Сканировать ядро")
+        received_ns = time.perf_counter_ns()
+        await self._click_stage(event, "scan", "Сканировать ядро", received_ns)
 
     async def _on_message_edited(self, event):
+        received_ns = time.perf_counter_ns()
         # После сканирования игра оставляет на сообщении одну кнопку перехвата.
         # Не привязываемся к её подписи, но не нажимаем при неоднозначности.
-        await self._click_stage(event, "intercept", None)
+        await self._click_stage(event, "intercept", None, received_ns)
